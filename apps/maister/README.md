@@ -9,7 +9,7 @@
 
 1. **Бот.** У @BotFather: `/newbot` → назва і username. Скопіюй токен.
 2. **Воркер.** Cloudflare → Workers & Pages → Create → **Import a repository** → GitHub → `bonaidea-pro`.
-   - Project name: `maister` (має збігатися з `name` у `wrangler.toml`);
+   - Project name: `maister` (має збігатися з `name` у `wrangler.jsonc`);
    - Advanced settings → **Root directory:** `apps/maister/worker`;
    - Build command: порожньо; **Deploy command:** `npx wrangler deploy`;
    - Build watch paths (якщо є): `apps/maister/*`.
@@ -17,7 +17,7 @@
 3. **Секрет.** Воркер `maister` → Settings → Variables and Secrets → Add → тип **Secret**, назва `BOT_TOKEN`, значення — токен з кроку 1 → Deploy.
 4. **Перевірка.** Відкрий `https://maister.bonaidea.pro/health`. Там має бути `"telegram":"connected"` і ім'я бота. Цей запит сам створює таблиці й підключає вебхук, команди та кнопку «Грати».
 5. **Mini App.** У @BotFather: `/mybots` → бот → Bot Settings → Configure Mini App → Enable → `https://maister.bonaidea.pro`.
-6. **Статистика.** Напиши боту `/stats` — він відповість твоїм id. Додай його в `ADMIN_IDS` у `apps/maister/worker/wrangler.toml` (або попроси Claude) — деплой оновиться сам.
+6. **Статистика.** Напиши боту `/stats` — він відповість твоїм id. Додай його в `ADMIN_IDS` у `apps/maister/worker/wrangler.jsonc` (або попроси Claude) — деплой оновиться сам.
 
 Якщо згодом зміниш токен бота, воркер переналаштує вебхук сам при першому запиті.
 
@@ -56,7 +56,7 @@ npx wrangler login
 npx wrangler secret put BOT_TOKEN        # токен з BotFather
 npx wrangler secret put ADMIN_KEY        # необов'язково: пароль для статистики в браузері
 ```
-У `wrangler.toml` заповніть `BOT_USERNAME` і `ADMIN_IDS` (свій id дасть @userinfobot).
+У `wrangler.jsonc` заповніть `BOT_USERNAME` і `ADMIN_IDS` (свій id дасть @userinfobot).
 
 ### 3. Публікація
 ```bash
@@ -78,7 +78,7 @@ npx wrangler deploy
 Запрошення друзів формуються автоматично: `ref_<id>`.
 
 ## Свій домен і каталог Bonaidea
-Зона `bonaidea.pro` уже в Cloudflare, тому `wrangler.toml` одразу публікує гру на власному піддомені:
+Зона `bonaidea.pro` уже в Cloudflare, тому `wrangler.jsonc` одразу публікує гру на власному піддомені:
 - гра: `maister.bonaidea.pro` (окремий воркер `maister`);
 - майбутній каталог мініігор: `play.bonaidea.pro`, окремий проєкт.
 

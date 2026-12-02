@@ -276,7 +276,7 @@ async function bot(req, env, origin) {
     return json({ ok: true });
   }
   if (cmd === '/stats' && !String(env.ADMIN_IDS || '').trim()) {
-    await say(`Адміністратора ще не задано. Твій Telegram id: ${u.id}. Додай його в ADMIN_IDS (wrangler.toml) і перевидай воркер.`);
+    await say(`Адміністратора ще не задано. Твій Telegram id: ${u.id}. Додай його в ADMIN_IDS (wrangler.jsonc) і перевидай воркер.`);
     return json({ ok: true });
   }
   await say('Команди:\n/start — почати гру\n/progress — мій прогрес\n/reminders — нагадування про серію (увімк./вимк.)', { reply_markup: playKb(appUrl) });

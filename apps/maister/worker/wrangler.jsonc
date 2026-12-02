@@ -1,0 +1,24 @@
+// «Майстер з нуля» — Telegram Mini App + бот + статистика. Cloudflare Workers (безкоштовний тариф) + D1.
+// Формат .jsonc, бо wrangler шукає wrangler.jsonc вгору по папках раніше за wrangler.toml
+// і інакше підхопив би конфіг сайту з кореня репозиторію.
+{
+  "name": "maister",
+  "main": "src/index.js",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  // Окремий піддомен: основний сайт bonaidea.pro не навантажується.
+  "routes": [{ "pattern": "maister.bonaidea.pro", "custom_domain": true }],
+  // Статичні файли гри. Воркер обробляє лише /api, /bot, /setup, /health, /config.js.
+  "assets": { "directory": "../public", "binding": "ASSETS" },
+  // База створюється автоматично при першому деплої (automatic provisioning).
+  "d1_databases": [{ "binding": "DB", "database_name": "maister" }],
+  // Нагадування про серію: щогодини з 16:00 до 20:00 за Києвом (UTC+2 взимку), до 20 повідомлень за запуск.
+  "triggers": { "crons": ["0 14,15,16,17,18 * * *"] },
+  "vars": {
+    "BOT_USERNAME": "",   // визначається автоматично (getMe)
+    "ADMIN_IDS": "",      // Telegram id адміністраторів через кому (бот скаже твій id на /stats)
+    "APP_URL": "https://maister.bonaidea.pro"
+  }
+  // Секрети — у дашборді (Settings → Variables and Secrets) або `npx wrangler secret put`:
+  //   BOT_TOKEN — обов'язково; WEBHOOK_SECRET і ADMIN_KEY — необов'язково.
+}
