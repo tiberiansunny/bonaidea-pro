@@ -3,21 +3,23 @@
 Повноекранна гра (Telegram Mini App) + бот + статистика для розробника.
 Хостинг: Cloudflare Workers + D1. На старті все вміщається в безкоштовний тариф.
 
-## Найпростіше розгортання: через GitHub (≈10 хвилин)
+## Розгортання через Cloudflare Workers Builds (≈5 хвилин, з телефона)
 
-Гра буде на `https://maister.bonaidea.pro` — окремий піддомен, основний сайт не чіпається.
+Гра буде на `https://maister.bonaidea.pro` — окремий воркер, основний сайт не чіпається. Деплой оновлюється сам після кожного push у `apps/maister/`.
 
 1. **Бот.** У @BotFather: `/newbot` → назва і username. Скопіюй токен.
-2. **Токен Cloudflare** (той акаунт, де вже живе bonaidea.pro): My Profile → API Tokens → Create Token → шаблон **Edit Cloudflare Workers**. Додай рядок дозволу **Account → D1 → Edit**, у Zone Resources обери `bonaidea.pro` → Create.
-3. **Секрети GitHub.** У репозиторії `bonaidea-pro`: Settings → Secrets and variables → Actions → New repository secret:
-   - `CLOUDFLARE_API_TOKEN` — токен з кроку 2;
-   - `BOT_TOKEN` — токен з кроку 1;
-   - `CLOUDFLARE_ACCOUNT_ID` — лише якщо в тебе кілька акаунтів Cloudflare (Workers & Pages → праворуч Account ID).
-4. **Запуск.** Actions → «Maister TG — deploy to Cloudflare» → Run workflow. Через 2–3 хвилини в лозі буде «Готово» з посиланням на бота.
+2. **Воркер.** Cloudflare → Workers & Pages → Create → **Import a repository** → GitHub → `bonaidea-pro`.
+   - Project name: `maister-tg` (має збігатися з `name` у `wrangler.toml`);
+   - Advanced settings → **Root directory:** `apps/maister/worker`;
+   - Build command: порожньо; **Deploy command:** `npx wrangler deploy`;
+   - Build watch paths (якщо є): `apps/maister/*`.
+   → Deploy. База D1 `maister` і піддомен `maister.bonaidea.pro` створяться автоматично.
+3. **Секрет.** Воркер `maister-tg` → Settings → Variables and Secrets → Add → тип **Secret**, назва `BOT_TOKEN`, значення — токен з кроку 1 → Deploy.
+4. **Перевірка.** Відкрий `https://maister.bonaidea.pro/health`. Там має бути `"telegram":"connected"` і ім'я бота. Цей запит сам створює таблиці й підключає вебхук, команди та кнопку «Грати».
 5. **Mini App.** У @BotFather: `/mybots` → бот → Bot Settings → Configure Mini App → Enable → `https://maister.bonaidea.pro`.
-6. **Статистика.** Напиши боту `/stats` — він відповість твоїм id. Додай його в `ADMIN_IDS` у `apps/maister/worker/wrangler.toml` (або попроси Claude) — після push деплой оновиться сам.
+6. **Статистика.** Напиши боту `/stats` — він відповість твоїм id. Додай його в `ADMIN_IDS` у `apps/maister/worker/wrangler.toml` (або попроси Claude) — деплой оновиться сам.
 
-Workflow сам створює базу D1, таблиці, публікує воркер, ставить вебхук, команди й кнопку «Грати». Секрети не потрапляють у код і чат.
+Якщо згодом зміниш токен бота, воркер переналаштує вебхук сам при першому запиті.
 
 ## Що всередині
 
@@ -51,8 +53,6 @@ Workflow сам створює базу D1, таблиці, публікує в�
 cd worker
 npm i -g wrangler          # або npx wrangler …
 npx wrangler login
-npx wrangler d1 create maister           # скопіюйте database_id у wrangler.toml
-npx wrangler d1 execute maister --remote --file=schema.sql
 npx wrangler secret put BOT_TOKEN        # токен з BotFather
 npx wrangler secret put ADMIN_KEY        # необов'язково: пароль для статистики в браузері
 ```
@@ -62,8 +62,7 @@ npx wrangler secret put ADMIN_KEY        # необов'язково: парол
 ```bash
 npx wrangler deploy
 ```
-Відкрийте один раз: `https://maister.bonaidea.pro/setup?key=<ключ>`, де ключ — перші 48 символів `sha256("maister-webhook:" + BOT_TOKEN)` (або свій `WEBHOOK_SECRET`, якщо задали).
-Ця сторінка ставить вебхук, команди, кнопку меню й опис бота.
+Відкрийте `https://maister.bonaidea.pro/health`: перший запит створює таблиці й підключає бота.
 
 ### 4. Mini App у BotFather
 `/mybots` → бот → Bot Settings → Configure Mini App → Enable → URL воркера (або `https://maister.bonaidea.pro`).

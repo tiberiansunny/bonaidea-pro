@@ -20,4 +20,4 @@ npm run build    # → dist/
 - Motion: `src/scripts/motion.ts` (respects `prefers-reduced-motion`).
 
 ## Mini-games
-- `apps/maister/` — «Майстер з нуля — Електрика» (Telegram Mini App, bot, stats). Separate Cloudflare Worker on `maister.bonaidea.pro`, deployed by `.github/workflows/maister-deploy.yml`; the main site worker is not touched. See `apps/maister/README.md`.
+- `apps/maister/` — «Майстер з нуля — Електрика» (Telegram Mini App, bot, stats). Separate Cloudflare Worker on `maister.bonaidea.pro`, deployed by Cloudflare Workers Builds (root `apps/maister/worker`); the main site worker is not touched. See `apps/maister/README.md`.

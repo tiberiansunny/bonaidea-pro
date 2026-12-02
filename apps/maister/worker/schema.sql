@@ -41,3 +41,5 @@ CREATE INDEX IF NOT EXISTS ix_events_unit ON events(name, unit);
 CREATE INDEX IF NOT EXISTS ix_events_q ON events(q);
 
 CREATE TABLE IF NOT EXISTS stickers (name TEXT PRIMARY KEY, file_id TEXT);
+
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);

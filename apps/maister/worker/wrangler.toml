@@ -13,8 +13,7 @@ binding = "ASSETS"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "maister"
-database_id = "REPLACE_WITH_D1_ID"   # npx wrangler d1 create maister → вставити id сюди
+database_name = "maister"   # база створюється автоматично при першому деплої (automatic provisioning)
 
 # Нагадування про серію: щогодини з 16:00 до 20:00 за Києвом (UTC+2 взимку). До 20 повідомлень за запуск (ліміт 50 підзапитів на безкоштовному тарифі).
 [triggers]

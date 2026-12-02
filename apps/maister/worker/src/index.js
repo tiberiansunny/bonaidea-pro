@@ -302,6 +302,31 @@ export async function reminders(env, origin) {
   return { candidates: rows.length, sent };
 }
 
+/* ===== Самоналаштування: таблиці + вебхук + команди при першому запиті (без ключів і консолі) ===== */
+const SCHEMA = ["CREATE TABLE IF NOT EXISTS users (\n  id INTEGER PRIMARY KEY,            \n  first_name TEXT, username TEXT, app_name TEXT,\n  lang TEXT, is_premium INTEGER DEFAULT 0,\n  platform TEXT, tg_version TEXT, app_version TEXT,\n  start_param TEXT,                  \n  ref_by INTEGER,                    \n  first_seen INTEGER, last_seen INTEGER,\n  sessions INTEGER DEFAULT 0,\n  bot_started INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0,\n  reminders INTEGER DEFAULT 1, reminded_day TEXT,\n  lb INTEGER DEFAULT 1\n)", "CREATE INDEX IF NOT EXISTS ix_users_first ON users(first_seen)", "CREATE INDEX IF NOT EXISTS ix_users_last ON users(last_seen)", "CREATE TABLE IF NOT EXISTS progress (\n  user_id INTEGER PRIMARY KEY,\n  state TEXT,                        \n  xp INTEGER DEFAULT 0, level INTEGER DEFAULT 0, lessons INTEGER DEFAULT 0, tests INTEGER DEFAULT 0,\n  streak INTEGER DEFAULT 0, best INTEGER DEFAULT 0, last_day TEXT, pro INTEGER DEFAULT 0,\n  updated INTEGER\n)", "CREATE INDEX IF NOT EXISTS ix_progress_xp ON progress(xp)", "CREATE TABLE IF NOT EXISTS sessions (\n  id TEXT PRIMARY KEY, user_id INTEGER, started INTEGER,\n  platform TEXT, tg_version TEXT, app_version TEXT, start_param TEXT, scheme TEXT, fs INTEGER, vw INTEGER, vh INTEGER\n)", "CREATE INDEX IF NOT EXISTS ix_sessions_started ON sessions(started)", "CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id, started)", "CREATE TABLE IF NOT EXISTS events (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  user_id INTEGER, sid TEXT, name TEXT, unit TEXT, q TEXT, ok INTEGER, val REAL, props TEXT, ts INTEGER\n)", "CREATE INDEX IF NOT EXISTS ix_events_name_ts ON events(name, ts)", "CREATE INDEX IF NOT EXISTS ix_events_user_ts ON events(user_id, ts)", "CREATE INDEX IF NOT EXISTS ix_events_unit ON events(name, unit)", "CREATE INDEX IF NOT EXISTS ix_events_q ON events(q)", "CREATE TABLE IF NOT EXISTS stickers (name TEXT PRIMARY KEY, file_id TEXT)", "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"];
+let SELF = null; // кеш на ізолят: { tok, bot }
+async function selfSetup(env, origin) {
+  if (!env.BOT_TOKEN || !env.DB) return null;
+  const tok = (await whSecret(env)).slice(0, 12);
+  if (SELF && SELF.tok === tok) return SELF;
+  let row = null;
+  try { row = await env.DB.prepare("SELECT v FROM meta WHERE k='setup'").first(); } catch (e) { row = null; }
+  if (row && row.v) { try { const v = JSON.parse(row.v); if (v.tok === tok) return (SELF = v); } catch (e) { } }
+  await env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)));
+  const appUrl = (env.APP_URL || origin).replace(/\/$/, '');
+  const whs = await whSecret(env);
+  const me = await tg(env, 'getMe', {});
+  const bot = (me && me.result && me.result.username) || '';
+  const hook = await tg(env, 'setWebhook', { url: appUrl + '/bot', secret_token: whs, allowed_updates: ['message', 'my_chat_member'], drop_pending_updates: true });
+  await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Почати гру' }, { command: 'progress', description: 'Мій прогрес' }, { command: 'reminders', description: 'Нагадування про серію' }] });
+  await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Грати', web_app: { url: appUrl } } });
+  await tg(env, 'setMyShortDescription', { short_description: 'Гра-курс «Електрика з нуля»: 5 хвилин на день, симуляції, серія і рейтинг.' });
+  if (!hook || !hook.ok) return null; // спробуємо знову з наступним запитом
+  const v = { tok, bot, at: Date.now() };
+  await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('setup', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(JSON.stringify(v)).run();
+  return (SELF = v);
+}
+
 /* ===== Налаштування бота одним запитом ===== */
 async function setup(req, env, origin) {
   const url = new URL(req.url);
@@ -320,7 +345,7 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), origin = url.origin, p = url.pathname;
     try {
-      if (p === '/config.js') return new Response(`window.MZ_CFG=${JSON.stringify({ api: '', bot: env.BOT_USERNAME || '', ver: APP_VERSION })};`, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } });
+      if (p === '/config.js') { let st = null; try { st = await selfSetup(env, origin); } catch (e) { } return new Response(`window.MZ_CFG=${JSON.stringify({ api: '', bot: env.BOT_USERNAME || (st && st.bot) || '', ver: APP_VERSION })};`, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } }); }
       if (req.method === 'POST' && p === '/api/session') return await apiSession(req, env);
       if (req.method === 'POST' && p === '/api/events') return await apiEvents(req, env);
       if (req.method === 'POST' && p === '/api/state') return await apiState(req, env);
@@ -329,7 +354,7 @@ export default {
       if (p === '/api/admin/export') return await apiExport(req, env);
       if (req.method === 'POST' && p === '/bot') return await bot(req, env, origin);
       if (p === '/setup') return await setup(req, env, origin);
-      if (p === '/health') return json({ ok: true, version: APP_VERSION });
+      if (p === '/health') { let st = null, err = null; try { st = await selfSetup(env, origin); } catch (e) { err = String(e && e.message || e).slice(0, 200); } return json({ ok: true, version: APP_VERSION, bot: st ? '@' + st.bot : null, telegram: st ? 'connected' : (env.BOT_TOKEN ? 'not yet' : 'no BOT_TOKEN secret'), err }); }
       if (p === '/__cron' && env.DEV === '1') return json(await reminders(env, origin)); // лише для локального тесту
     } catch (e) { return json({ ok: false, error: 'server' }, 500); }
     return env.ASSETS.fetch(req);
