@@ -2,7 +2,7 @@
 // Роздає гру (static assets), приймає події й прогрес з перевіркою initData, обслуговує бота,
 // надсилає нагадування про серію (cron) і віддає статистику для розробника.
 const DAY = 864e5;
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const EVENT_NAMES = new Set(['app_open', 'app_hide', 'onb', 'onb_done', 'course', 'lesson_start', 'lesson_done', 'lesson_quit', 'answer', 'test_start', 'test_done', 'review_start', 'review_done', 'energy_out', 'sim_open', 'achievement', 'level_up', 'streak', 'pro_view', 'pro_checkout', 'pro_activated', 'pro_cancel', 'org_lead', 'export', 'import', 'setting', 'safety_view', 'fullscreen', 'fullscreen_failed', 'home_screen_prompt', 'home_screen_added', 'invite', 'js_error']);
 
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
