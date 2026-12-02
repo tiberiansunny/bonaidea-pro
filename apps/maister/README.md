@@ -54,8 +54,7 @@ npx wrangler login
 npx wrangler d1 create maister           # скопіюйте database_id у wrangler.toml
 npx wrangler d1 execute maister --remote --file=schema.sql
 npx wrangler secret put BOT_TOKEN        # токен з BotFather
-npx wrangler secret put WEBHOOK_SECRET   # довгий випадковий рядок: A-Z a-z 0-9 _ -
-npx wrangler secret put ADMIN_KEY        # пароль для статистики в браузері
+npx wrangler secret put ADMIN_KEY        # необов'язково: пароль для статистики в браузері
 ```
 У `wrangler.toml` заповніть `BOT_USERNAME` і `ADMIN_IDS` (свій id дасть @userinfobot).
 
@@ -63,7 +62,7 @@ npx wrangler secret put ADMIN_KEY        # пароль для статисти�
 ```bash
 npx wrangler deploy
 ```
-Відкрийте один раз: `https://<ваш-воркер>.workers.dev/setup?key=<WEBHOOK_SECRET>`.
+Відкрийте один раз: `https://maister.bonaidea.pro/setup?key=<ключ>`, де ключ — перші 48 символів `sha256("maister-webhook:" + BOT_TOKEN)` (або свій `WEBHOOK_SECRET`, якщо задали).
 Ця сторінка ставить вебхук, команди, кнопку меню й опис бота.
 
 ### 4. Mini App у BotFather
@@ -80,8 +79,8 @@ npx wrangler deploy
 Запрошення друзів формуються автоматично: `ref_<id>`.
 
 ## Свій домен і каталог Bonaidea
-Коли зона `bonaidea.pro` буде в Cloudflare, розкоментуйте `routes` у `wrangler.toml`:
-- гра: `maister.bonaidea.pro`;
+Зона `bonaidea.pro` уже в Cloudflare, тому `wrangler.toml` одразу публікує гру на власному піддомені:
+- гра: `maister.bonaidea.pro` (окремий воркер `maister-tg`);
 - майбутній каталог мініігор: `play.bonaidea.pro`, окремий проєкт.
 
 Основний сайт bonaidea.pro не навантажується: ігри й статистика живуть на піддоменах.
