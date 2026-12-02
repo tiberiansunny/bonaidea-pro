@@ -1,0 +1,31 @@
+# «Майстер з нуля» — Telegram Mini App + бот + статистика. Cloudflare Workers (безкоштовний тариф) + D1.
+name = "maister-tg"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+# Окремий піддомен: основний сайт bonaidea.pro не навантажується. Зона bonaidea.pro вже в Cloudflare.
+routes = [{ pattern = "maister.bonaidea.pro", custom_domain = true }]
+
+# Статичні файли гри (index.html, admin.html, tgs/*.tgs). Воркер обробляє лише /api, /bot, /setup, /config.js.
+[assets]
+directory = "../public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "maister"
+database_id = "REPLACE_WITH_D1_ID"   # npx wrangler d1 create maister → вставити id сюди
+
+# Нагадування про серію: щогодини з 16:00 до 20:00 за Києвом (UTC+2 взимку). До 20 повідомлень за запуск (ліміт 50 підзапитів на безкоштовному тарифі).
+[triggers]
+crons = ["0 14,15,16,17,18 * * *"]
+
+[vars]
+BOT_USERNAME = ""        # заповнює деплой автоматично (getMe)
+ADMIN_IDS = ""           # Telegram id адміністраторів через кому (дізнатися: @userinfobot)
+APP_URL = "https://maister.bonaidea.pro"   # публічна адреса гри
+
+# Секрети задаються командами (не в цьому файлі):
+#   npx wrangler secret put BOT_TOKEN        — токен від @BotFather
+#   WEBHOOK_SECRET — необов'язково: без нього виводиться з BOT_TOKEN
+#   npx wrangler secret put ADMIN_KEY        — необов'язково: ключ для статистики в браузері (у Telegram вистачає ADMIN_IDS)

@@ -1,0 +1,75 @@
+name: Maister TG — deploy to Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/maister/**", ".github/workflows/maister-deploy.yml"]
+  workflow_dispatch:
+
+concurrency: maister-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/maister/worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      WRANGLER: npx --yes wrangler@4
+      APP_HOST: maister.bonaidea.pro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$BOT_TOKEN" ]; then
+            echo "::warning::Немає секретів CLOUDFLARE_API_TOKEN або BOT_TOKEN. Додай їх у Settings → Secrets and variables → Actions і запусти Run workflow."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bot username
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          U=$(curl -s "https://api.telegram.org/bot${BOT_TOKEN}/getMe" | jq -r '.result.username // empty')
+          [ -n "$U" ] || { echo "::error::BOT_TOKEN не підходить: Telegram getMe не відповів."; exit 1; }
+          echo "BOT_USERNAME=$U" >> "$GITHUB_ENV"
+          echo "Бот: @$U"
+
+      - name: D1 database
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          find_id() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="maister") | (.uuid // .id)' | head -1; }
+          ID=$(find_id)
+          if [ -z "$ID" ]; then $WRANGLER d1 create maister; ID=$(find_id); fi
+          [ -n "$ID" ] || { echo "::error::Не вдалося створити базу D1. Перевір, що токен має дозвіл D1: Edit."; exit 1; }
+          sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
+          $WRANGLER d1 execute maister --remote --file=schema.sql --yes
+
+      - name: Deploy worker
+        if: steps.check.outputs.ready == 'true'
+        run: $WRANGLER deploy --var "BOT_USERNAME:$BOT_USERNAME"
+
+      - name: Bot token secret
+        if: steps.check.outputs.ready == 'true'
+        run: printf '%s' "$BOT_TOKEN" | $WRANGLER secret put BOT_TOKEN
+
+      - name: Connect Telegram (webhook, commands, menu button)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          KEY=$(printf 'maister-webhook:%s' "$BOT_TOKEN" | sha256sum | cut -c1-48)
+          echo "::add-mask::$KEY"
+          for i in $(seq 1 18); do
+            if curl -sf "https://$APP_HOST/health" >/dev/null; then break; fi
+            echo "Чекаю на сертифікат $APP_HOST… ($i)"; sleep 10
+          done
+          curl -sf "https://$APP_HOST/setup?key=$KEY" | jq '{webhook: .webhook.ok, commands: .commands.ok, menu: .menu.ok}' || { echo "::error::Не вдалося підключити бота. Перезапусти workflow за хвилину."; exit 1; }
+          echo "Готово: https://$APP_HOST  ·  https://t.me/$BOT_USERNAME"

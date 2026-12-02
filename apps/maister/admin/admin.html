@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Майстер з нуля — статистика</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+/* VOICE: інструмент розробника, спокійний і щільний. IDEA: пульт диспетчера — плитки-показники, графіки дня, воронка курсу.
+   COLOUR: графіт #12171D, текст #EEF1F4, серії — синій #4C8DF6 і бурштин #C98A00 (перевірено валідатором для темного тла). TYPE: системний гротеск, цифри tabular. */
+:root{--bg:#12171D;--surf:#1A2028;--surf2:#222A34;--ink:#EEF1F4;--mut:#A3ADB8;--line:#323C48;--s1:#4C8DF6;--s2:#C98A00;--ok:#3FBF6E;--bad:#FF6B5E;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip;padding-top:var(--tg-content-safe-area-inset-top,0px)}
+main{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 60px;padding-top:calc(16px + var(--tg-safe-area-inset-top,0px))}
+h1{font-size:1.45rem;margin:0}h2{font-size:1.05rem;margin:0 0 10px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.bar .muted{font-size:.85rem}
+.muted{color:var(--mut)}
+button,select,input{font:inherit;color:var(--ink);background:var(--surf2);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 12px}
+button{cursor:pointer}button.pri{background:var(--s1);border-color:var(--s1);color:#fff;font-weight:700}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+.kpi{background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi span{display:block;font-size:.8rem;color:var(--mut)}.kpi b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums;line-height:1.2}.kpi small{color:var(--mut);font-size:.78rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.fig{position:relative;height:240px}.fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.legend{display:flex;gap:14px;font-size:.85rem;color:var(--mut);margin-bottom:6px}.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.tip{position:absolute;pointer-events:none;background:#0B0E12;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:.8rem;white-space:nowrap;display:none;z-index:2}
+.rows{display:grid;gap:6px}.row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,2fr) auto;gap:8px;align-items:center;font-size:.88rem}
+.row .tr{height:10px;background:var(--surf2);border-radius:5px;overflow:hidden}.row .tr i{display:block;height:100%;background:var(--s1);border-radius:5px}
+.row b{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.row .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:.86rem}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.ret{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.ret div{background:var(--surf2);border-radius:10px;padding:10px;text-align:center}.ret b{display:block;font-size:1.4rem}
+.warn{color:var(--bad)}.good{color:var(--ok)}
+.login{max-width:420px;margin:12vh auto;text-align:center}.login input{width:100%;margin:10px 0}
+details summary{cursor:pointer;color:var(--mut);font-size:.85rem;min-height:32px}
+@media(max-width:600px){.fig{height:200px}.kpi b{font-size:1.25rem}}
+</style></head><body><main id="app"><p class="muted">Завантаження…</p></main>
+<script>%%COURSE%%</script>
+<script>
+{
+const app = document.getElementById('app');
+const W = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData ? Telegram.WebApp : null;
+if (W) { try { W.ready(); W.expand(); if (W.isVersionAtLeast('8.0') && ['android','ios'].includes(W.platform)) W.requestFullscreen(); W.setHeaderColor('#12171D'); W.setBackgroundColor('#12171D'); } catch (e) {} }
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f = (n, d = 0) => n == null ? '—' : Number(n).toLocaleString('uk-UA', { maximumFractionDigits: d });
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const C = MZ.courses.elektryka, LT = {}; C.chapters.forEach(ch => ch.lessons.forEach(l => LT[l.id] = l.title));
+const ORDER = C.flat.map(u => u.type === 'lesson' ? u.id : u.ch);
+let key = ''; try { key = sessionStorage.getItem('mz_admin_key') || ''; } catch (e) {}
+let days = 30;
+
+async function load() {
+  const body = { days }; if (W) body.initData = W.initData; else body.key = key;
+  const r = await fetch('/api/admin/stats?days=' + days, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' } }).catch(() => null);
+  if (!r || r.status === 403) return login(r ? 'Немає доступу. ' + (W ? 'Твій Telegram id не в ADMIN_IDS.' : 'Перевір ключ.') : 'Сервер недоступний.');
+  render(await r.json());
+}
+function login(msg) {
+  app.innerHTML = `<div class="login"><h1>Статистика</h1><p class="muted">${esc(msg || 'Введи ключ адміністратора (ADMIN_KEY).')}</p>${W ? '' : '<input id="k" type="password" autocomplete="current-password" placeholder="ADMIN_KEY"><button class="pri" id="go">Увійти</button>'}</div>`;
+  const go = document.getElementById('go'); if (go) go.onclick = () => { key = document.getElementById('k').value.trim(); try { sessionStorage.setItem('mz_admin_key', key); } catch (e) {} load(); };
+}
+function bars(list, labelFn = r => r.k, valKey = 'n', extra) {
+  const max = Math.max(1, ...list.map(r => r[valKey] || 0));
+  return `<div class="rows">${list.map(r => `<div class="row"><span class="lab" title="${esc(labelFn(r))}">${esc(labelFn(r))}</span><span class="tr"><i style="width:${(r[valKey] || 0) / max * 100}%"></i></span><b>${f(r[valKey])}${extra ? ' ' + extra(r) : ''}</b></div>`).join('') || '<p class="muted">Ще немає даних.</p>'}</div>`;
+}
+function lineChart(id, daily, series) {
+  const el = document.getElementById(id); const svg = el.querySelector('svg'), tip = el.querySelector('.tip');
+  const draw = () => {
+    const Wd = svg.clientWidth, H = svg.clientHeight, L = 34, R = 8, T = 8, B = 22;
+    const max = Math.max(1, ...daily.flatMap(d => series.map(s => d[s.k] || 0)));
+    const x = i => L + (Wd - L - R) * (daily.length < 2 ? 0.5 : i / (daily.length - 1)), y = v => T + (H - T - B) * (1 - v / max);
+    const ticks = [0, Math.round(max / 2), max];
+    let s = ticks.map(t => `<line x1="${L}" x2="${Wd - R}" y1="${y(t)}" y2="${y(t)}" stroke="#2A333E"/><text x="${L - 6}" y="${y(t) + 4}" fill="#A3ADB8" font-size="11" text-anchor="end">${t}</text>`).join('');
+    const step = Math.ceil(daily.length / (Wd < 520 ? 4 : 8));
+    daily.forEach((d, i) => { const last = i === daily.length - 1; if ((i % step === 0 && daily.length - 1 - i >= step / 2) || last) s += `<text x="${x(i)}" y="${H - 4}" fill="#A3ADB8" font-size="11" text-anchor="middle">${d.d.slice(8, 10)}.${d.d.slice(5, 7)}</text>`; });
+    series.forEach(se => { s += `<path d="${daily.map((d, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(d[se.k] || 0).toFixed(1)).join(' ')}" fill="none" stroke="${se.c}" stroke-width="2" stroke-linejoin="round"/>`; });
+    s += `<line class="cx" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#A3ADB8" stroke-dasharray="3 3" opacity="0"/>`;
+    s += `<rect x="${L}" y="${T}" width="${Wd - L - R}" height="${H - T - B}" fill="transparent" class="hit"/>`;
+    svg.innerHTML = s;
+    const cx = svg.querySelector('.cx');
+    svg.querySelector('.hit').onpointermove = e => {
+      const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(daily.length - 1, Math.round((e.clientX - r.left - L) / (Wd - L - R) * (daily.length - 1)))); const d = daily[i];
+      cx.setAttribute('x1', x(i)); cx.setAttribute('x2', x(i)); cx.setAttribute('opacity', 1);
+      tip.style.display = 'block'; tip.innerHTML = `<b>${d.d}</b><br>` + series.map(se => `<span style="color:${se.c}">■</span> ${se.label}: ${f(d[se.k])}`).join('<br>');
+      tip.style.left = Math.min(Wd - 150, Math.max(0, x(i) + 10)) + 'px'; tip.style.top = '8px';
+    };
+    svg.querySelector('.hit').onpointerleave = () => { tip.style.display = 'none'; cx.setAttribute('opacity', 0); };
+  };
+  const ro = new ResizeObserver(draw); ro.observe(svg); draw();
+}
+function render(d) {
+  const t = d.totals, ev = t.events;
+  const lessons = d.lessons.slice().sort((a, b) => ORDER.indexOf(a.unit) - ORDER.indexOf(b.unit));
+  const f0 = d.funnel[0] ? d.funnel[0].n : 0;
+  app.innerHTML = `<div class="bar"><div><h1>Майстер з нуля — статистика</h1><span class="muted">Оновлено ${new Date(d.generated).toLocaleString('uk-UA')} · період ${d.days} дн.</span></div>
+    <div class="row" style="display:flex;gap:8px"><select id="days" aria-label="Період">${[7, 30, 90].map(n => `<option value="${n}" ${n === days ? 'selected' : ''}>${n} днів</option>`).join('')}</select><button id="rf">Оновити</button>${W ? '' : '<button id="csvU">CSV користувачі</button><button id="csvE">CSV події</button>'}</div></div>
+  <section class="kpis">
+    ${[['Користувачів', t.users, `+${t.newToday} сьогодні`], ['DAU / WAU / MAU', `${t.dau} / ${t.wau} / ${t.mau}`, 'активні за день / 7 / 30'], ['Сесій (запусків)', t.sessions, `${t.sessionsToday} сьогодні`], ['Сер. тривалість сесії', t.avgSessionSecs ? Math.round(t.avgSessionSecs / 60 * 10) / 10 + ' хв' : '—', 'за період'],
+      ['Уроків завершено', ev.lesson_done.n, `${ev.lesson_done.u} користувачів`], ['Контрольних складено', t.testsPassed, `спроб: ${ev.test_done.n}`], ['Повторень', ev.review_done.n, `${ev.review_done.u} користувачів`], ['Запуски бота', t.botStarted, `заблокували: ${t.blocked}`],
+      ['Нагадування увімкнено', t.remindersOn, 'отримують нагадування'], ['Прийшли за запрошенням', t.referred, `запрошень: ${ev.invite.n}`], ['Pro (демо)', ev.pro_activated.n, `заявки організацій: ${ev.org_lead.n}`], ['На головний екран', ev.home_screen_added.n, `енергія скінчилась: ${ev.energy_out.n}`], ['Помилки JS', ev.js_error.n, `${ev.js_error.u} користувачів`]]
+      .map(([a, b, c]) => `<div class="kpi"><span>${a}</span><b>${typeof b === 'number' ? f(b) : esc(b)}</b><small>${esc(c)}</small></div>`).join('')}
+  </section>
+  <div class="grid">
+    <div class="card"><h2>Активні й нові користувачі по днях</h2><div class="legend"><span><i style="background:var(--s1)"></i>Активні</span><span><i style="background:var(--s2)"></i>Нові</span></div><div class="fig" id="ch1"><svg role="img" aria-label="Активні й нові користувачі по днях"></svg><div class="tip"></div></div>
+      <details><summary>Таблиця</summary><div class="scroll"><table><tr><th>Дата</th><th class="n">Активні</th><th class="n">Нові</th><th class="n">Сесії</th><th class="n">Уроки</th><th class="n">Відповіді</th><th class="n">Точність</th></tr>${d.daily.slice().reverse().map(x => `<tr><td>${x.d}</td><td class="n">${x.active}</td><td class="n">${x.newUsers}</td><td class="n">${x.sessions}</td><td class="n">${x.lessons}</td><td class="n">${x.answers}</td><td class="n">${x.acc == null ? '—' : x.acc + ' %'}</td></tr>`).join('')}</table></div></details></div>
+    <div class="card"><h2>Завершені уроки по днях</h2><div class="legend"><span><i style="background:var(--s1)"></i>Уроки</span></div><div class="fig" id="ch2"><svg role="img" aria-label="Завершені уроки по днях"></svg><div class="tip"></div></div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Воронка нових користувачів за період</h2><div class="rows">${d.funnel.map((s, i) => `<div class="row"><span class="lab">${esc(s.label)}</span><span class="tr"><i style="width:${pct(s.n, f0)}%"></i></span><b>${f(s.n)} · ${pct(s.n, f0)} %${i ? ` <small class="muted">(${pct(s.n, d.funnel[i - 1].n)} % від попер.)</small>` : ''}</b></div>`).join('')}</div></div>
+    <div class="card"><h2>Утримання</h2><p class="muted">Частка користувачів, які повернулися рівно на N-й день після першого запуску (когорта за 90 днів).</p><div class="ret">${d.retention.map(r => `<div><span class="muted">День ${r.day}</span><b>${r.total ? pct(r.kept, r.total) + ' %' : '—'}</b><small class="muted">${r.kept} з ${r.total}</small></div>`).join('')}</div>
+      <h2 style="margin-top:16px">Джерела (start_param, перший дотик)</h2>${bars(d.sources, r => r.k, 'n', r => `<small class="muted">· активовані ${r.activated}</small>`)}</div>
+  </div>
+  <div class="card"><h2>Уроки: де губляться люди</h2><div class="scroll"><table><tr><th>Урок</th><th class="n">Почали</th><th class="n">Завершили</th><th class="n">Доходимість</th><th class="n">Точність</th><th class="n">Сер. час</th><th class="n">Зірки</th><th class="n">Виходи</th></tr>
+    ${lessons.map(l => { const c = pct(l.done, l.starts); return `<tr><td>${esc(l.unit)} ${esc(LT[l.unit] || '')}</td><td class="n">${l.starts}</td><td class="n">${l.done}</td><td class="n ${l.starts >= 5 && c < 60 ? 'warn' : ''}">${l.starts ? c + ' %' : '—'}</td><td class="n">${l.acc == null ? '—' : l.acc + ' %'}</td><td class="n">${l.secs == null ? '—' : Math.floor(l.secs / 60) + ':' + String(l.secs % 60).padStart(2, '0')}</td><td class="n">${l.stars == null ? '—' : l.stars}</td><td class="n">${l.quits}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Ще немає даних.</td></tr>'}</table></div></div>
+  <div class="grid">
+    <div class="card"><h2>Найважчі питання</h2><p class="muted">Частка помилок з першої спроби (мінімум 3 відповіді).</p><div class="scroll"><table><tr><th>Питання</th><th class="n">Відповідей</th><th class="n">Помилок</th></tr>${d.hard.map(h => { const e = C.exIndex[h.q]; return `<tr><td>${esc(e ? e.q : h.q)}<br><small class="muted">урок ${esc(h.unit || '')} · ${esc(e ? e.t : '')}</small></td><td class="n">${h.n}</td><td class="n ${h.wrong > .5 ? 'warn' : ''}">${Math.round(h.wrong * 100)} %</td></tr>`; }).join('') || '<tr><td colspan="3" class="muted">Ще немає даних.</td></tr>'}</table></div></div>
+    <div class="card"><h2>Контрольні</h2><div class="scroll"><table><tr><th>Глава</th><th class="n">Спроб</th><th class="n">Сер. бал</th><th class="n">Склали</th></tr>${d.tests.map(x => `<tr><td>${esc(x.unit)}</td><td class="n">${x.n}</td><td class="n">${x.score == null ? '—' : Math.round(x.score) + ' %'}</td><td class="n">${Math.round((x.pass || 0) * 100)} %</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Ще немає даних.</td></tr>'}</table></div>
+      <h2 style="margin-top:16px">Рівні гравців</h2>${bars(d.levels, r => ['Учень', 'Підмайстер', 'Монтажник', 'Майстер'][r.k] || r.k, 'n', r => `<small class="muted">· сер. ${f(r.xp)} XP</small>`)}</div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Платформи</h2>${bars(d.platforms)}<h2 style="margin-top:16px">Мови Telegram</h2>${bars(d.languages)}</div>
+    <div class="card"><h2>Версії Telegram (Bot API)</h2>${bars(d.tgVersions)}<h2 style="margin-top:16px">Версії гри</h2>${bars(d.appVersions)}<h2 style="margin-top:16px">Тема і повний екран</h2>${bars(d.scheme, r => r.k === 'dark' ? 'Темна тема' : 'Світла тема', 'n', r => `<small class="muted">· повний екран ${Math.round((r.fs || 0) * 100)} %</small>`)}</div>
+    <div class="card"><h2>Симуляції в Лабораторії</h2>${bars(d.sims, r => (MZ.W && MZ.W.reg[r.k] ? MZ.W.reg[r.k].title : r.k), 'n', r => `<small class="muted">· ${r.u} корист.</small>`)}</div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Події за період</h2><div class="scroll"><table><tr><th>Подія</th><th class="n">Кількість</th><th class="n">Користувачів</th></tr>${d.eventNames.map(x => `<tr><td>${esc(x.k)}</td><td class="n">${f(x.n)}</td><td class="n">${f(x.u)}</td></tr>`).join('')}</table></div></div>
+    <div class="card"><h2>Помилки застосунку</h2><div class="scroll"><table><tr><th>Повідомлення</th><th class="n">Разів</th></tr>${d.errors.map(x => `<tr><td>${esc(x.k)}<br><small class="muted">${esc(x.at)}</small></td><td class="n">${x.n}</td></tr>`).join('') || '<tr><td colspan="2" class="good">Помилок немає.</td></tr>'}</table></div>
+      <h2 style="margin-top:16px">Останні події</h2><div class="scroll"><table><tr><th>Час</th><th>Користувач</th><th>Подія</th><th>Деталі</th></tr>${d.recent.map(x => `<tr><td>${new Date(x.ts).toLocaleTimeString('uk-UA')}</td><td>${esc(x.user)}</td><td>${esc(x.name)}</td><td>${esc(x.unit || '')}${x.ok != null ? (x.ok ? ' ✓' : ' ✗') : ''}${x.val != null ? ' · ' + f(x.val, 1) : ''}</td></tr>`).join('')}</table></div></div>
+  </div>
+  <p class="muted">Дані: Cloudflare D1. Користувачі ідентифікуються за Telegram id; у публічних місцях (рейтинг) показується лише ім’я. ${W ? 'Експорт CSV — відкрий цю сторінку в браузері з ключем ADMIN_KEY.' : ''}</p>`;
+  lineChart('ch1', d.daily, [{ k: 'active', c: '#4C8DF6', label: 'Активні' }, { k: 'newUsers', c: '#C98A00', label: 'Нові' }]);
+  lineChart('ch2', d.daily, [{ k: 'lessons', c: '#4C8DF6', label: 'Уроки' }]);
+  document.getElementById('days').onchange = e => { days = +e.target.value; load(); };
+  document.getElementById('rf').onclick = load;
+  const dl = (type) => { location.href = '/api/admin/export?type=' + type + '&days=' + days + '&key=' + encodeURIComponent(key); };
+  const u = document.getElementById('csvU'); if (u) u.onclick = () => dl('users');
+  const e2 = document.getElementById('csvE'); if (e2) e2.onclick = () => dl('events');
+}
+if (!W && !key) login(); else load();
+}
+</script></body></html>
