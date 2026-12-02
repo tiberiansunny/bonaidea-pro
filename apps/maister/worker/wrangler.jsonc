@@ -16,7 +16,7 @@
   "triggers": { "crons": ["0 14,15,16,17,18 * * *"] },
   "vars": {
     "BOT_USERNAME": "",   // визначається автоматично (getMe)
-    "ADMIN_IDS": "",      // Telegram id адміністраторів через кому (бот скаже твій id на /stats)
+    "ADMIN_IDS": "373420450",    // Telegram id адміністраторів через кому (бот скаже твій id на /stats)
     "APP_URL": "https://maister.bonaidea.pro"
   }
   // Секрети — у дашборді (Settings → Variables and Secrets) або `npx wrangler secret put`:
