@@ -1,5 +1,5 @@
 # «Майстер з нуля» — Telegram Mini App + бот + статистика. Cloudflare Workers (безкоштовний тариф) + D1.
-name = "maister-tg"
+name = "maister"
 main = "src/index.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
