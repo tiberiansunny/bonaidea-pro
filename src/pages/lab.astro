@@ -19,9 +19,16 @@ const langTitle = (l: string[]) => l.length > 1 ? 'Multilingual: ' + l.map((x) =
                   <>{i > 0 && <i class="sep" aria-hidden="true">·</i>}<b class:list={['flag', l]} aria-hidden="true"></b>{LANGS[l].code}</>
                 ))}
               </span>
+              {it.health && <span class="pulse" data-health={it.health} hidden title="Health check from the live app"><b aria-hidden="true"></b><span>online</span></span>}
             </div>
             <h2 class="h3">{it.t}</h2>
             <p class="muted">{it.d}</p>
+            <dl class="meta mono">
+              <div><dt>type</dt><dd>{it.kind}</dd></div>
+              <div><dt>runs on</dt><dd>{it.on}</dd></div>
+              <div><dt>price</dt><dd>{it.price}</dd></div>
+              <div><dt>since</dt><dd>{it.since}</dd></div>
+            </dl>
             <ul class="tags mono">{it.tags.map((x) => <li>{x}</li>)}</ul>
             <div class="links">
               <a href={it.url} class="btn" target="_blank" rel="noopener" data-magnetic>Open</a>
@@ -34,6 +41,25 @@ const langTitle = (l: string[]) => l.length > 1 ? 'Multilingual: ' + l.map((x) =
     </div>
   </section>
 </Base>
+<script>
+  // Live online dot + version from /api/lab-status. Purely decorative: on any failure the dot stays hidden.
+  async function labStatus() {
+    const els = document.querySelectorAll<HTMLElement>('[data-health]');
+    if (!els.length) return;
+    try {
+      const r = await fetch('/api/lab-status', { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) return;
+      const s = (await r.json()) as Record<string, { ok: boolean; ver: string | null }>;
+      els.forEach((el) => {
+        const v = s[el.dataset.health || ''];
+        if (!v || !v.ok) return;
+        el.querySelector('span')!.textContent = v.ver ? `online · v${v.ver}` : 'online';
+        el.hidden = false;
+      });
+    } catch { /* stay hidden */ }
+  }
+  document.addEventListener('astro:page-load', labStatus);
+</script>
 <style>
   .page { padding-top: 180px; }
   h1 { margin: 16px 0 24px; }
@@ -41,7 +67,7 @@ const langTitle = (l: string[]) => l.length > 1 ? 'Multilingual: ' + l.map((x) =
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 24px; margin-bottom: 64px; }
   .card { display: flex; flex-direction: column; gap: 16px; padding: 32px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); }
   .card h2, .card p { margin: 0; }
-  .top { display: flex; gap: 12px; align-items: center; }
+  .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .st { padding: 4px 10px; border-radius: var(--r-pill); background: var(--raised); }
   .st.live { color: #3ECF8E; }
   .st.beta { color: var(--accent-text); }
@@ -50,6 +76,16 @@ const langTitle = (l: string[]) => l.length > 1 ? 'Multilingual: ' + l.map((x) =
   .flag.uk { background: linear-gradient(#0057B7 50%, #FFD500 50%); }
   .flag.en { background: var(--ink-muted); }
   .sep { font-style: normal; color: var(--ink-muted); }
+  .pulse { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11px; }
+  .pulse[hidden] { display: none; }
+  .pulse b { width: 6px; height: 6px; border-radius: 50%; background: #3ECF8E; animation: ping 2.4s var(--ease-out) infinite; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(62, 207, 142, .5); } 70%, 100% { box-shadow: 0 0 0 6px rgba(62, 207, 142, 0); } }
+  @media (prefers-reduced-motion: reduce) { .pulse b { animation: none; } }
+  .meta { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 8px 28px; margin: 0; padding: 14px 0; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+  .meta div { display: grid; gap: 4px; }
+  .meta dt { font-size: 10px; letter-spacing: .08em; opacity: .7; }
+  .meta dd { margin: 0; color: var(--ink); font-size: 12px; }
+  @media (max-width: 520px) { .meta { grid-template-columns: repeat(2, auto); } }
   .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
   .tags li { padding: 4px 10px; border: 1px solid var(--hairline); border-radius: var(--r-pill); }
   .links { display: flex; gap: 12px; margin-top: auto; padding-top: 8px; }

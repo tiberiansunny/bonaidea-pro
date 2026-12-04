@@ -1,4 +1,5 @@
-// Bonaidea site worker: static assets + POST /api/brief (contact form -> email + KV backup).
+// Bonaidea site worker: static assets + POST /api/brief (contact form -> email + KV backup)
+// + GET /api/lab-status (online/version of Lab apps for bonaidea.pro/lab; read-only, cached, never throws).
 interface Env {
   ASSETS: Fetcher;
   EMAIL: { send: (msg: Record<string, unknown>) => Promise<unknown> };
@@ -70,9 +71,39 @@ async function handleBrief(req: Request, env: Env): Promise<Response> {
   return json({ ok: true, id, mail: true });
 }
 
+// Lab apps whose /health is shown on /lab. Fixed allowlist: the endpoint takes no user input.
+const LAB_HEALTH: Record<string, string> = {
+  slova: 'https://slova.bonaidea.pro/health',
+  maister: 'https://maister.bonaidea.pro/health',
+};
+
+async function labStatus(req: Request, ctx: ExecutionContext): Promise<Response> {
+  const cache = caches.default;
+  const key = new Request(new URL('/api/lab-status', req.url).toString());
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const entries = await Promise.all(Object.entries(LAB_HEALTH).map(async ([id, url]) => {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(2500), headers: { 'user-agent': 'bonaidea-lab-status' } });
+      const d = (await r.json()) as { ok?: boolean; version?: string };
+      return [id, { ok: r.ok && d.ok === true, ver: typeof d.version === 'string' ? d.version.slice(0, 16) : null }] as const;
+    } catch {
+      return [id, { ok: false, ver: null }] as const;
+    }
+  }));
+  const res = new Response(JSON.stringify(Object.fromEntries(entries)), {
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=120' },
+  });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname === '/api/lab-status' && req.method === 'GET') {
+      try { return await labStatus(req, ctx); } catch { return json({}, 200); }
+    }
     if (url.pathname === '/api/brief') {
       if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
       return handleBrief(req, env);
