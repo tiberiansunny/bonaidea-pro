@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Bonaidea · Stats</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root { --bg:#0B0B0F; --s:#15151B; --r:#1E1E26; --ink:#F2F0EA; --mut:#A9A6B4; --hl:#2A2A33; --acc:#7C5CFF; --acc2:#A996FF; --ok:#3ECF8E;
     --c1:#7C5CFF; --c2:#3ECF8E; --c3:#FFC21E; --c4:#4DA3FF; --c5:#FF6B8B; --c6:#A9A6B4; }
@@ -94,7 +95,13 @@ function stacked(list, key, val, days) {
 
 async function load(days) {
   $('gen').textContent = 'завантаження…';
-  let d; try { d = await (await fetch('/api/summary?days=' + days, { credentials: 'same-origin' })).json(); } catch (e) { $('gen').textContent = 'помилка завантаження'; return; }
+  const TG = location.pathname.startsWith('/tg/') && window.Telegram && Telegram.WebApp;
+  let d; try {
+    const r = TG ? await fetch('/tg/api/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData: Telegram.WebApp.initData, days }) })
+                 : await fetch('/api/summary?days=' + days, { credentials: 'same-origin' });
+    if (r.status === 403) { $('gen').textContent = 'доступ лише для власника'; return; }
+    d = await r.json();
+  } catch (e) { $('gen').textContent = 'помилка завантаження'; return; }
   const views = ok(d.views).reduce((a, r) => a + (+r.n || 0), 0);
   const apps = ok(d.apps), users = apps.reduce((a, r) => a + (+r.users || 0), 0);
   const ev = ok(d.appEvents), sumEv = (name) => ev.filter((r) => r.ev === name).reduce((a, r) => a + (+r.n || 0), 0);
@@ -117,6 +124,7 @@ async function load(days) {
   $('gen').textContent = 'оновлено ' + new Date(d.generated).toLocaleString('uk-UA');
 }
 $('seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; [...$('seg').children].forEach((x) => x.classList.toggle('on', x === b)); load(+b.dataset.d); });
+if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); try { Telegram.WebApp.setHeaderColor('#0B0B0F'); Telegram.WebApp.setBackgroundColor('#0B0B0F'); } catch (e) {} }
 load(7);
 </script>
 </body>

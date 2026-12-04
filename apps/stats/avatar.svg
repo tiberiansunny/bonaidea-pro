@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+<defs><radialGradient id="g" cx="50%" cy="42%" r="65%"><stop offset="0" stop-color="#1B1530"/><stop offset="1" stop-color="#0B0B0F"/></radialGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="18"/></filter></defs>
+<rect width="640" height="640" fill="url(#g)"/>
+<g opacity=".35" filter="url(#glow)"><path d="M171.51 171.51 A210 210 0 1 1 408.75 510.32 L364.37 415.16 A105 105 0 1 0 245.75 245.75 Z" fill="#7C5CFF"/><path d="M408.75 510.32 A210 210 0 0 1 129.68 408.75 L224.84 364.37 A105 105 0 0 0 364.37 415.16 Z" fill="#3ECF8E"/><path d="M129.68 408.75 A210 210 0 0 1 171.51 171.51 L245.75 245.75 A105 105 0 0 0 224.84 364.37 Z" fill="#FFC21E"/></g>
+<path d="M176.78 166.42 A210 210 0 1 1 415.34 507.11 L367.67 413.56 A105 105 0 1 0 248.39 243.21 Z" fill="#7C5CFF"/><path d="M402.05 513.31 A210 210 0 0 1 132.89 415.34 L226.44 367.67 A105 105 0 0 0 361.03 416.65 Z" fill="#3ECF8E"/><path d="M126.69 402.05 A210 210 0 0 1 166.42 176.78 L243.21 248.39 A105 105 0 0 0 223.35 361.03 Z" fill="#FFC21E"/>
+<circle cx="245.75" cy="245.75" r="52.50" fill="#F2F0EA"/>
+</svg>
