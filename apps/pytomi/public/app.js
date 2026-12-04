@@ -119,7 +119,27 @@ function play({duel=false,join=null}={}){
   const result={correct:c,ms:Math.max(1000,ms)};
   if(duel)api('duel/create',{words:words.map(w=>w[0]),...result}).then(r=>{bot=r.bot;info.append(btn('Надіслати виклик другу',()=>share('duel_'+r.id,`Мій результат ${c} з ${words.length}. Перебий!`),'main'),btn('Хто відповів на виклик',()=>showDuel(r.id)))}).catch(()=>info.append(card(el('p','Не вдалося створити дуель.'))));
   if(join)api('duel/finish',{id:join.id,...result}).then(()=>showDuel(join.id)).catch(()=>info.append(card(el('p','Не вдалося зберегти результат дуелі.'))))}}
-function share(param,text){const u=`https://t.me/${bot}?startapp=${param}`;T.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(u)}&text=${encodeURIComponent(text)}`)}
+// Запрошення: Telegram-посилання або вебпосилання, яке відкривається з будь-якого месенджера.
+const outside=u=>init&&T&&T.openLink?T.openLink(u):window.open(u,'_blank');
+const webLink=param=>`${location.origin}/?${param.startsWith('duel_')?'duel':'ref'}=${param.replace(/^(duel|ref)_/,'')}`;
+function share(param,text){const web=webLink(param),tgu=`https://t.me/${bot}?startapp=${param}`,msg=el('p','Вебпосилання відкривається в браузері з будь-якого месенджера.'),field=el('input');field.readOnly=true;field.value=web;field.setAttribute('aria-label','Посилання');
+ const copy=async()=>{field.select();try{await navigator.clipboard.writeText(web);msg.textContent='Скопійовано. Встав у Viber, Signal, Messenger чи SMS.'}catch(e){msg.textContent='Виділи посилання й скопіюй вручну.'}};
+ screen(el('h2','Надіслати другу'),card(msg),field,btn('Telegram',()=>T.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(tgu)}&text=${encodeURIComponent(text)}`),'main'),
+  btn('Копіювати посилання',copy),btn('WhatsApp',()=>outside(`https://wa.me/?text=${encodeURIComponent(text+' '+web)}`)),navigator.share&&btn('Інші застосунки',()=>navigator.share({text,url:web}).catch(()=>{})),back())}
+// Гість із браузера: грає дуель без Telegram, прогрес і очки не зберігаються.
+const toTg=(param,label)=>bot&&btn(label,()=>outside(`https://t.me/${bot}?start=${param}`),'main');
+function guestKey(){let k='';try{k=localStorage.getItem('ps.guest')||''}catch(e){}if(!k){k=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('ps.guest',k)}catch(e){}}return k}
+async function guestDuel(id){const key=guestKey();try{const d=await api('guest/get',{id,key});bot=d.bot;for(const w of d.extra)if(!W.some(x=>x[0]===w[0]))W.push(w);
+  const name=el('input');name.placeholder='Твоє імʼя';name.maxLength=20;name.setAttribute('aria-label','Імʼя');const msg=el('p',`Виклик: ${d.words.length} слів. Без реєстрації.`);
+  screen(el('h2','Питомі слова'),card(msg),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&name,
+   !d.played&&btn('Прийняти виклик',()=>{const n=name.value.trim();if(n.length<2)return msg.textContent='Впиши імʼя (від 2 літер).';guestRound(id,n,d.words.map(x=>W.find(w=>w[0]===x)).filter(Boolean))},'main'),toTg('duel_'+id,'Відкрити гру в Telegram'),
+   btn('Переслати цей виклик',()=>share('duel_'+id,'Перевір, скільки питомих слів ти знаєш.')))}
+ catch(e){screen(card(el('p','Дуель не знайдено або вона застаріла.')))}}
+function guestRound(id,name,words){let i=0,c=0,ms=0;if(!words.length)return guestDuel(id);
+ (function step(){ask(words[i],`Дуель · ${i+1} з ${words.length}`,(ok,took)=>{ms+=took;if(ok)c++;return async()=>{if(++i<words.length)return step();
+  try{await api('guest/finish',{id,key:guestKey(),name,correct:c,ms:Math.max(1000,ms)});guestDuel(id)}catch(e){screen(el('h1',`${c} з ${words.length}`),card(el('p','Результат не збережено.')),btn('Назад',()=>guestDuel(id),'main'))}}})})()}
+async function welcome(ref){try{bot=(await (await fetch('/health')).json()).bot}catch(e){}
+ screen(el('h1','Питомі слова'),card(el('p','Друг кличе перевірити, хто знає більше питомих слів. Повна гра з дуелями та рейтингом працює в Telegram.')),toTg('ref_'+ref,'Грати в Telegram'),btn('Спробувати в браузері',home))}
 async function showDuel(id){try{const d=await api('duel/get',{id});bot=d.bot;
  screen(el('h2','Дуель'),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&btn('Прийняти виклик',()=>play({join:{id,words:d.words}}),'main'),d.played&&btn('Оновити',()=>showDuel(id)),back())}
  catch(e){screen(card(el('p','Дуель не знайдено.')),back())}}
@@ -181,4 +201,6 @@ function themes(){screen(el('h2','Оформлення'),...THEMES.map(([id,n])=
  try{[W,DL]=await Promise.all(['words.json','dialects.json'].map(async f=>(await fetch(f)).json()))}catch(e){return screen(card(el('p','Не вдалося завантажити слова. Онови сторінку.')))}
  if(init)try{const r=await api('session');bot=r.bot;if(r.config)C=r.config;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
   if(r.state){const old=JSON.parse(r.state);if(old.updated>S.updated)Object.assign(S,old)}document.documentElement.dataset.t=S.theme}catch(e){}
+ const q=new URLSearchParams(location.search),gd=q.get('duel'),gr=q.get('ref');
+ if(!init&&/^[a-f0-9]{12}$/.test(gd||''))return guestDuel(gd);if(!init&&/^\d{1,15}$/.test(gr||''))return welcome(gr);
  const m=/^duel_([a-f0-9]{12})$/.exec(startParam);if(m&&init)showDuel(m[1]);else home()})();

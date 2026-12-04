@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -41,6 +41,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, word TEXT DEFAULT \'\', text TEXT, status TEXT DEFAULT \'open\', note TEXT, created INTEGER)',
   'CREATE TABLE IF NOT EXISTS wordstats (word TEXT PRIMARY KEY, n INTEGER DEFAULT 0, ok INTEGER DEFAULT 0, ms INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS donations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, charge TEXT UNIQUE, created INTEGER, refunded INTEGER DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS guests (duel TEXT, key TEXT, name TEXT, correct INTEGER, ms INTEGER, PRIMARY KEY (duel, key))',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'
 ];
 let ready = null;
@@ -135,9 +136,26 @@ async function touch(env, user, sp, initData) {
   await env.DB.batch(q);
 }
 const bad = (error, status = 400) => json({ ok: false, error }, status);
+const duelRows = async (env, duel) => (await env.DB.prepare(`SELECT r.user_id, '' AS key, r.correct, r.ms, u.name, u.anon FROM results r JOIN users u ON u.id=r.user_id WHERE r.duel=?1
+  UNION ALL SELECT 0, key, correct, ms, name || ' (гість)', 0 FROM guests WHERE duel=?1 ORDER BY correct DESC, ms LIMIT 80`).bind(duel).all()).results;
+/* Гості з вебпосилання: без входу, лише відповідь на наявну дуель; не більше 30 гостей на дуель. Очок і рейтингу не дають. */
+async function guest(path, b, env, bot) {
+  const d = await env.DB.prepare('SELECT * FROM duels WHERE id=?').bind(String(b.id || '')).first(); if (!d || d.created < Date.now() - 30 * 864e5) return bad('nf', 404);
+  const words = JSON.parse(d.words), key = /^[a-z0-9]{8,32}$/.test(b.key) ? b.key : '';
+  if (path === 'guest/finish') {
+    const name = String(b.name || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, 20);
+    if (!key || name.length < 2 || !int(b.correct, 0, words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
+    const r = await env.DB.prepare('INSERT OR IGNORE INTO guests(duel, key, name, correct, ms) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM guests WHERE duel=?1) < 30').bind(d.id, key, name, b.correct, b.ms).run();
+    if (r.meta.changes) await tg(env, 'sendMessage', { chat_id: d.owner, text: `${name} (гість із посилання) відповів на твій виклик: ${b.correct} з ${words.length}.`, reply_markup: playKb(env.APP_URL + '?start=duel_' + d.id, 'Подивитися') });
+  } else if (path !== 'guest/get') return bad('nf', 404);
+  const rows = await duelRows(env, d.id);
+  const extra = (await env.DB.prepare("SELECT word, meaning, example, level FROM suggestions WHERE status='ok'").all()).results;
+  return json({ ok: true, bot, words, extra: extra.map(w => [w.word, w.meaning, w.example, w.level]), played: !!key && rows.some(r => r.key === key), results: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: !!key && r.key === key })) });
+}
 async function api(path, req, env, bot) {
   const text = await req.text(); if (text.length > 450000) return bad('size', 413);
   let b; try { b = JSON.parse(text); } catch (e) { return bad('json'); }
+  if (b && path.startsWith('guest/')) return guest(path, b, env, bot);
   const v = await verifyInitData(b && b.initData, env.BOT_TOKEN); if (!v) return bad('auth', 401);
   await touch(env, v.user, v.start_param || String(b.sp || ''), b.initData);
   const id = v.user.id, now = Date.now(), db = (s, ...a) => env.DB.prepare(s).bind(...a);
@@ -206,7 +224,7 @@ async function api(path, req, env, bot) {
       if (!had && d.owner !== id) await tg(env, 'sendMessage', { chat_id: d.owner, text: `На твій виклик відповіли: ${b.correct} з ${words.length}.`, reply_markup: playKb(env.APP_URL + '?start=duel_' + d.id, 'Подивитися') });
       return json({ ok: true });
     }
-    const rows = (await db('SELECT r.user_id, r.correct, r.ms, u.name, u.anon FROM results r JOIN users u ON u.id=r.user_id WHERE r.duel=? ORDER BY r.correct DESC, r.ms LIMIT 50', d.id).all()).results;
+    const rows = await duelRows(env, d.id);
     return json({ ok: true, bot, words, played: rows.some(r => r.user_id === id), results: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: r.user_id === id })) });
   }
   if (path === 'suggest') {

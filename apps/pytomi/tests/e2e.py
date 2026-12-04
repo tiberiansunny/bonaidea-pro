@@ -36,7 +36,7 @@ try:
         br=p.chromium.launch();a=page(br,1,errs=errs)
         a.get_by_role('button',name='Почати тест').click();rounds(a,12)
         a.locator('button.main').click();a.get_by_role('button',name='Дуель із другом').click();rounds(a,10)
-        a.get_by_role('button',name='Надіслати виклик другу').click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('startapp=')[1].split('&')[0]
+        a.get_by_role('button',name='Надіслати виклик другу').click();a.get_by_role('button',name='Telegram',exact=True).click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('startapp=')[1].split('&')[0]
         a.wait_for_timeout(1500)
         st=a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1'))");assert st['streak']==1 and len(st['srs'])==10,st
         b=page(br,2,duel,errs);b.get_by_role('button',name='Прийняти виклик').click();rounds(b,10);b.wait_for_selector('text=U1')
@@ -88,6 +88,14 @@ try:
         hook({'pre_checkout_query':{'id':'q','currency':'XTR','total_amount':50,'invoice_payload':'donate:50','from':{'id':2}}});assert sent[-1][1]['ok'] is True
         hook({'message':{'from':{'id':2},'chat':{'id':2,'type':'private'},'successful_payment':{'total_amount':50,'telegram_payment_charge_id':'c1'}}})
         cmd('/refund 1');assert any('refundStarPayment' in m[0] for m in sent)
+        did=post('/api/duel/create',{'initData':init(1),'words':['Глек','Тин','Гай'],'correct':2,'ms':5000})['id']
+        gst=br_new=a.context.browser.new_page(viewport={'width':390,'height':844});gst.on('pageerror',lambda e:errs.append(str(e)));gst.route('https://telegram.org/**',lambda r:r.fulfill(body='',content_type='application/javascript'));gst.goto(B+'/?duel='+did)
+        gst.fill('input','Гість Оля');gst.screenshot(path='/tmp/guest.png');gst.get_by_role('button',name='Прийняти виклик').click();rounds(gst,3);gst.wait_for_selector('text=Гість Оля (гість)')
+        assert any('Гість Оля' in m[1].get('text','') for m in sent)
+        assert post('/api/guest/finish',{'id':did,'key':'x','name':'ab','correct':1,'ms':2000})==400
+        assert len(post('/api/duel/get',{'initData':init(1),'id':did})['results'])==2
+        gst.goto(B+'/?ref=1');gst.wait_for_selector('text=Грати в Telegram')
+        a.reload();a.wait_for_selector('text=Про гру');a.evaluate("bot='testbot';share('duel_%s','x')"%did);a.screenshot(path='/tmp/share.png');a.get_by_role('button',name='Telegram',exact=True).click();assert 't.me' in a.evaluate("window.shared")
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')
