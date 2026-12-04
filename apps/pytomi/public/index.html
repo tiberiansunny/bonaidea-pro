@@ -18,6 +18,9 @@ button.ok{background:var(--ok);color:var(--okc)}button.no{background:var(--no);c
 button:disabled{cursor:default}button:disabled:not(.ok,.no){opacity:.6}
 .row{display:flex;justify-content:space-between;gap:10px;padding:11px 14px}.me{outline:3px solid var(--ac);outline-offset:-5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two button{text-align:center}
+#bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;max-width:440px;margin:0 auto;padding:calc(6px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 20px 4px;background:var(--bg)}
+#bar[hidden]{display:none}#bar button{width:auto;min-height:44px;border-bottom:0!important;margin:0!important}
+#bar:not([hidden])+main{padding-top:8px}
 /* Рух: лише translate/scale/opacity, щоб не чіпати теми */
 button{transition:scale .12s ease,background-color .25s,color .25s,opacity .25s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button:active:not(:disabled){scale:.97}
@@ -41,6 +44,8 @@ button.ok,button.no{box-shadow:none;clip-path:none}
 button:active .ic{animation:wiggle .45s ease}
 .ic-play{animation:nudge 2.4s ease-in-out infinite}
 .ic-fire{animation:flame 1.8s ease-in-out infinite;transform-origin:50% 100%}
+svg.ic{transition:scale .5s cubic-bezier(.3,1.5,.5,1)}
+.ic.morph{scale:1.55}.ic.morph path{stroke-dasharray:none;animation:none}
 @keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes wiggle{30%{rotate:-14deg}60%{rotate:10deg}}
 @keyframes nudge{70%,100%{translate:0}80%{translate:4px 0}90%{translate:-1px 0}}
@@ -49,4 +54,4 @@ button:active .ic{animation:wiggle .45s ease}
 @keyframes pop{40%{scale:1.035}}
 @keyframes shake{20%{translate:-7px 0}40%{translate:6px 0}60%{translate:-4px 0}80%{translate:2px 0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style></head><body><main id="app" aria-live="polite"></main><script src="app.js"></script></body></html>
+</style></head><body><nav id="bar" hidden></nav><main id="app" aria-live="polite"></main><script src="app.js"></script></body></html>

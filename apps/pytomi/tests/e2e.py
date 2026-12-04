@@ -36,7 +36,7 @@ try:
         br=p.chromium.launch();a=page(br,1,errs=errs)
         a.get_by_role('button',name='Почати тест').click();rounds(a,12)
         a.locator('button.main').click();a.get_by_role('button',name='Дуель із другом').click();rounds(a,10)
-        a.get_by_role('button',name='Надіслати виклик другу').click();a.get_by_role('button',name='Telegram',exact=True).click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('startapp=')[1].split('&')[0]
+        a.get_by_role('button',name='Надіслати виклик другу').click();a.get_by_role('button',name='Telegram',exact=True).click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('start=')[1].split('&')[0]
         a.wait_for_timeout(1500)
         st=a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1'))");assert st['streak']==1 and len(st['srs'])==10,st
         b=page(br,2,duel,errs);b.get_by_role('button',name='Прийняти виклик').click();rounds(b,10);b.wait_for_selector('text=U1')
@@ -96,6 +96,14 @@ try:
         assert len(post('/api/duel/get',{'initData':init(1),'id':did})['results'])==2
         gst.goto(B+'/?ref=1');gst.wait_for_selector('text=Грати в Telegram')
         a.reload();a.wait_for_selector('text=Про гру');a.evaluate("bot='testbot';share('duel_%s','x')"%did);a.screenshot(path='/tmp/share.png');a.get_by_role('button',name='Telegram',exact=True).click();assert 't.me' in a.evaluate("window.shared")
+        a.reload();a.wait_for_selector('text=Про гру');a.wait_for_timeout(1200);d0=a.evaluate("document.querySelector('.ic-map path').getAttribute('d')")
+        a.evaluate("morph(document.querySelector('.ic-map'),'map')");a.wait_for_timeout(1700);a.screenshot(path='/tmp/morph.png');assert a.evaluate("document.querySelector('.ic-map path').getAttribute('d')")!=d0
+        a.wait_for_timeout(2600);assert a.evaluate("document.querySelector('.ic-map path').getAttribute('d')")==d0
+        a.reload();a.wait_for_selector('text=Про гру');assert not a.is_visible('#bar')
+        a.get_by_role('button',name='Моя статистика').click();a.get_by_role('button',name='Статистика по словах').click();a.get_by_role('button',name='‹ Назад').click();assert 'Імовірно' in a.inner_text('#app');a.screenshot(path='/tmp/bar.png')
+        a.get_by_role('button',name='☰ Меню').click();assert not a.is_visible('#bar')
+        hook({'message':{'from':{'id':5},'chat':{'id':5,'type':'private'},'text':'/start duel_'+did}});assert sent[-1][1]['reply_markup']['inline_keyboard'][0][0]['web_app']['url'].endswith('?start=duel_'+did)
+        k=page(a.context.browser,5,'',errs);k.goto(B+'/?start=duel_'+did);k.wait_for_selector('text=Прийняти виклик');k.get_by_role('button',name='Прийняти виклик').click();rounds(k,3);k.wait_for_selector('text=U5')
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

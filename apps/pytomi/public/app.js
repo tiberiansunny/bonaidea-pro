@@ -20,7 +20,8 @@ const btn=(t,on,cls)=>{const b=el('button',t,cls,on);b.type='button';return b};
 const row=(a,b,me)=>{const r=el('div',null,'row'+(me?' me':''));r.append(el('span',a),el('b',b));return r};
 // Каскадна поява: номер елемента задає затримку (не більше 8 кроків).
 function screen(...n){const list=n.filter(Boolean);let i=0;for(const e of list){const inner=e.tagName==='DIV'&&!e.className?[...e.children]:null;if(inner)for(const c of inner)c.style.setProperty('--i',Math.min(i++,8));else e.style.setProperty('--i',Math.min(i++,8))}
- document.getElementById('app').replaceChildren(...list);scrollTo(0,0)}
+ document.getElementById('app').replaceChildren(...list);navBar();scrollTo(0,0)}
+let up=null;
 const back=()=>btn('← На головну',home);
 function card(...n){const c=el('div',null,'card');c.append(...n);return c}
 
@@ -28,6 +29,23 @@ function card(...n){const c=el('div',null,'card');c.append(...n);return c}
 const ICONS={play:'M8 5l11 7-11 7z',duel:'M4 8h13l-4-4M20 16H7l4 4',map:'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8v4',chart:'M5 20v-7M12 20V5M19 20v-11',star:'M12 3l2.7 5.8 6.3.8-4.600 4.300 1.2 6.100L12 17l-5.600 3 1.2-6.100L3 9.600l6.300-.8z',
  friends:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM3 20c0-8 12-8 12 0M17 5a3 3 0 010 6M18 14c2 1 3 3 3 6',plus:'M12 5v14M5 12h14',idea:'M9 18h6M10 21h4M12 3a6 6 0 00-3 11v1h6v-1a6 6 0 00-3-11z',settings:'M4 7h16M4 17h16M9 4v6M15 14v6',info:'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.500v.1',fire:'M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-3 2-4 3-6 0 2 1 3 2 3 2-2 1-5 1-8z'};
 function icon(name){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','ic ic-'+name);s.setAttribute('aria-hidden','true');p.setAttribute('d',ICONS[name]);p.setAttribute('pathLength','1');s.append(p);return s}
+// Рідкісний морфінг: одна іконка за раз ненадовго стає образом «свого» сюжету. Для діалектів — місцевості.
+const MORPHS={map:['M2 19L8 8l3 5 4-9 7 15H2','M4 21V11h4V8c0-3 4-3 4-6 0 3 4 3 4 6v3h4v10H4','M3 21V7h3v3h3V7h3v3h3V7h3v3h3V7v14H3'],
+ duel:['M4 4l16 16-3-1-2 2-1-3L4 4M20 4L4 20l3-1 2 2 1-3L20 4'],chart:['M12 22V4M12 8L7 4M12 8l5-4M12 13L7 9M12 13l5-4M12 18l-5-4M12 18l5-4'],
+ star:['M12 2l2 6 6-2-3 6 5 4-7 1-1 6-3-5-6 3 3-6-5-3 7-2 2-8'],friends:['M12 20C-4 10 6-1 12 7c6-8 16 3 0 13'],
+ plus:['M12 12C6 2 18 2 12 12c10-6 10 6 0 0 6 10-6 10 0 0C2 18 2 6 12 12'],idea:['M12 2c-1 5 7 8 7 13a7 7 0 01-14 0c0-4 4-5 3-9 3 2 3 4 4-4']};
+const N=90,path=d=>{const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',d);return p};
+function points(d){const p=path(d),len=p.getTotalLength();return Array.from({length:N},(_,i)=>{const q=p.getPointAtLength(len*i/(N-1));return[q.x,q.y]})}
+// Проміжний кадр; великі стрибки між точками — це розриви ліній, їх не з’єднуємо.
+const frame=(a,b,t)=>{let last;return a.map((p,i)=>{const x=p[0]+(b[i][0]-p[0])*t,y=p[1]+(b[i][1]-p[1])*t,cmd=last&&Math.hypot(x-last[0],y-last[1])<2.5?'L':'M';last=[x,y];return cmd+x.toFixed(2)+' '+y.toFixed(2)}).join('')};
+let morphing=false;
+function morph(svg,name){const p=svg.firstChild,list=MORPHS[name],a=points(ICONS[name]),b=points(list[Math.random()*list.length|0]),IN=900,HOLD=1800;let start;morphing=true;svg.classList.add('morph');
+ requestAnimationFrame(function step(now){start??=now;const t=now-start,end=t>=IN*2+HOLD||!svg.isConnected,k=t<IN?t/IN:t<IN+HOLD?1:Math.max(0,1-(t-IN-HOLD)/IN);
+  if(end){p.setAttribute('d',ICONS[name]);svg.classList.remove('morph');morphing=false;return}p.setAttribute('d',frame(a,b,k*k*(3-2*k)));requestAnimationFrame(step)})}
+// Випадкова пауза 30–90 с; тільки коли застосунок видно й рух не вимкнено в системі.
+(function later(first){setTimeout(()=>{if(!morphing&&!document.hidden&&!matchMedia('(prefers-reduced-motion:reduce)').matches){const all=[...document.querySelectorAll('#app .ic')].map(s=>[s,Object.keys(MORPHS).find(n=>s.classList.contains('ic-'+n))]).filter(x=>x[1]);
+  // діалекти трапляються частіше за інші
+  const pick=Math.random()<.4&&all.find(x=>x[1]==='map')||all[Math.random()*all.length|0];if(pick)morph(...pick)}later()},first||30000+Math.random()*60000)})(12000+Math.random()*10000);
 const deco=(e,name)=>{(e.tagName==='BUTTON'?e:e.firstChild).prepend(icon(name));return e};
 const nav=(name,t,on,cls)=>deco(btn(t,on,cls),name);
 function home(){
@@ -122,7 +140,7 @@ function play({duel=false,join=null}={}){
 // Запрошення: Telegram-посилання або вебпосилання, яке відкривається з будь-якого месенджера.
 const outside=u=>init&&T&&T.openLink?T.openLink(u):window.open(u,'_blank');
 const webLink=param=>`${location.origin}/?${param.startsWith('duel_')?'duel':'ref'}=${param.replace(/^(duel|ref)_/,'')}`;
-function share(param,text){const web=webLink(param),tgu=`https://t.me/${bot}?startapp=${param}`,msg=el('p','Вебпосилання відкривається в браузері з будь-якого месенджера.'),field=el('input');field.readOnly=true;field.value=web;field.setAttribute('aria-label','Посилання');
+function share(param,text){const web=webLink(param),tgu=`https://t.me/${bot}?start=${param}`,msg=el('p','Вебпосилання відкривається в браузері з будь-якого месенджера.'),field=el('input');field.readOnly=true;field.value=web;field.setAttribute('aria-label','Посилання');
  const copy=async()=>{field.select();try{await navigator.clipboard.writeText(web);msg.textContent='Скопійовано. Встав у Viber, Signal, Messenger чи SMS.'}catch(e){msg.textContent='Виділи посилання й скопіюй вручну.'}};
  screen(el('h2','Надіслати другу'),card(msg),field,btn('Telegram',()=>T.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(tgu)}&text=${encodeURIComponent(text)}`),'main'),
   btn('Копіювати посилання',copy),btn('WhatsApp',()=>outside(`https://wa.me/?text=${encodeURIComponent(text+' '+web)}`)),navigator.share&&btn('Інші застосунки',()=>navigator.share({text,url:web}).catch(()=>{})),back())}
@@ -197,6 +215,15 @@ function settings(){const flip=(label,k,after)=>btn(`${label}: ${S[k]?'так':'
   flip('Нагадування ввечері','remind',()=>{if(S.remind&&T&&T.requestWriteAccess&&T.isVersionAtLeast('6.9'))T.requestWriteAccess()}),back())}
 function themes(){screen(el('h2','Оформлення'),...THEMES.map(([id,n])=>btn(n,()=>{S.theme=id;save();themes()},S.theme===id?'main':'')),back())}
 
+// Навігація: «Назад» веде на рівень вище, «Меню» — на головну. У Telegram працює й системна кнопка «Назад».
+function navBar(){const bar=document.getElementById('bar');bar.hidden=!up;if(up&&!bar.firstChild)bar.append(btn('‹ Назад',()=>up()),btn('☰ Меню',()=>home()));
+ const bb=init&&T.BackButton&&T.isVersionAtLeast('6.1')&&T.BackButton;if(bb)up?bb.show():bb.hide()}
+if(init&&T.BackButton&&T.isVersionAtLeast('6.1'))T.BackButton.onClick(()=>up&&up());
+const under=(fn,parent)=>(...a)=>{up=parent;return fn(...a)};
+home=under(home,null);test=under(test,()=>home());choose=under(choose,()=>home());play=under(play,()=>home());showDuel=under(showDuel,()=>home());dialects=under(dialects,()=>home());dialRound=under(dialRound,()=>dialects());
+stats=under(stats,()=>home());compare=under(compare,()=>stats());wordList=under(wordList,()=>stats());wordInfo=under(wordInfo,()=>wordList());statuses=under(statuses,()=>home());board=under(board,()=>home());suggest=under(suggest,()=>home());
+tickets=under(tickets,()=>home());ticket=under(ticket,()=>tickets());myTickets=under(myTickets,()=>tickets());settings=under(settings,()=>home());themes=under(themes,()=>S.level?settings():home());about=under(about,()=>home());donate=under(donate,()=>about());
+share=under(share,()=>home());guestDuel=under(guestDuel,()=>home());guestRound=under(guestRound,id=>home());welcome=under(welcome,null);
 (async()=>{document.documentElement.dataset.t=S.theme;
  try{[W,DL]=await Promise.all(['words.json','dialects.json'].map(async f=>(await fetch(f)).json()))}catch(e){return screen(card(el('p','Не вдалося завантажити слова. Онови сторінку.')))}
  if(init)try{const r=await api('session');bot=r.bot;if(r.config)C=r.config;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
