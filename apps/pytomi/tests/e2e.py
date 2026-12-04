@@ -35,7 +35,7 @@ try:
     with sync_playwright() as p:
         br=p.chromium.launch();a=page(br,1,errs=errs)
         a.get_by_role('button',name='Почати тест').click();rounds(a,12)
-        a.locator('button.main').click();a.get_by_role('button',name='Дуель із другом').click();rounds(a,10)
+        a.locator('button.main').click();a.get_by_role('button',name='Дуель із другом').click();a.get_by_role('button',name='Класика').click();rounds(a,10)
         a.get_by_role('button',name='Надіслати виклик другу').click();a.get_by_role('button',name='Telegram',exact=True).click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('start=')[1].split('&')[0]
         a.wait_for_timeout(1500)
         st=a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1'))");assert st['streak']==1 and len(st['srs'])==10,st
@@ -104,6 +104,21 @@ try:
         a.get_by_role('button',name='☰ Меню').click();assert not a.is_visible('#bar')
         hook({'message':{'from':{'id':5},'chat':{'id':5,'type':'private'},'text':'/start duel_'+did}});assert sent[-1][1]['reply_markup']['inline_keyboard'][0][0]['web_app']['url'].endswith('?start=duel_'+did)
         k=page(a.context.browser,5,'',errs);k.goto(B+'/?start=duel_'+did);k.wait_for_selector('text=Прийняти виклик');k.get_by_role('button',name='Прийняти виклик').click();rounds(k,3);k.wait_for_selector('text=U5')
+        hook({'message':{'from':{'id':1},'chat':{'id':1,'type':'private'},'text':'/channel @testchan'}});cmd('/post');p_=[m for m in sent if m[0]=='sendPoll'];assert p_ and len(p_[-1][1]['options'])==4,sent[-3:]
+        fl=lambda u,p='list',**k:post('/api/friends/'+p,{'initData':init(u),**k})
+        assert any(f['id']==1 for f in fl(5)['friends'])
+        fl(5,'remove',id=1);assert not fl(1)['friends'] or all(f['id']!=5 for f in fl(1)['friends'])
+        post('/api/duel/get',{'initData':init(5),'id':did});assert all(f['id']!=5 for f in fl(1)['friends'])
+        fl(5,'restore',id=1);assert any(f['id']==5 for f in fl(1)['friends'])
+        names=lambda u:[x['name'] for x in post('/api/leaderboard',{'initData':init(u),'period':'all'})['top']]
+        assert 'U5' in names(1)
+        post('/api/state',{'initData':init(5),'state':'{}','hidden':True,'team':'Галичина'});assert 'U5' not in names(1)
+        a.reload();a.wait_for_selector('text=Про гру');a.get_by_role('button',name='Турнір тижня').click();a.get_by_role('button',name='Грати турнір').click();rounds(a,10);a.get_by_role('button',name='Таблиця турніру').click();a.wait_for_selector('text=1. U1');assert post('/api/tour/start',{'initData':init(1)})==409;a.screenshot(path='/tmp/tour.png')
+        a.get_by_role('button',name='☰ Меню').click();a.get_by_role('button',name='Дуель із другом').click();a.screenshot(path='/tmp/lobby.png');a.get_by_role('button',name='Бліц').click();a.wait_for_selector('button.ok',timeout=12000);assert a.locator('button.no').count()==0
+        a.get_by_role('button',name='☰ Меню').click();a.get_by_role('button',name='Дуель із другом').click();a.get_by_role('button',name='Діалекти ·').click();rounds(a,10);a.wait_for_selector('text=Надіслати виклик другу');a.get_by_role('button',name='Картинка результату').click();a.wait_for_selector('img[alt="Картинка результату"]');a.screenshot(path='/tmp/res.png',full_page=True)
+        a.get_by_role('button',name='☰ Меню').click();a.get_by_role('button',name='Результати друзів').click();a.get_by_role('button',name='Керувати друзями').click();a.wait_for_selector('text=Додати: надіслати');a.screenshot(path='/tmp/fr.png')
+        assert 'U1 викликає' in [m[1].get('text','') for m in sent if 'викликає тебе на дуель' in m[1].get('text','')][-1]
+        assert post('/api/duel/get',{'initData':init(5),'id':did})['from']=='U1'
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

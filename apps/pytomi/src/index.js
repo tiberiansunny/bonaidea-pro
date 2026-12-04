@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '1.10.0';
+const VERSION = '2.0.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -42,11 +42,15 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS wordstats (word TEXT PRIMARY KEY, n INTEGER DEFAULT 0, ok INTEGER DEFAULT 0, ms INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS donations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, charge TEXT UNIQUE, created INTEGER, refunded INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS guests (duel TEXT, key TEXT, name TEXT, correct INTEGER, ms INTEGER, PRIMARY KEY (duel, key))',
+  'CREATE TABLE IF NOT EXISTS blocks (a INTEGER, b INTEGER, PRIMARY KEY (a, b))',
+  'CREATE TABLE IF NOT EXISTS tour (week TEXT, user_id INTEGER, correct INTEGER DEFAULT 0, ms INTEGER DEFAULT 0, done INTEGER DEFAULT 0, PRIMARY KEY (week, user_id))',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'
 ];
 let ready = null;
 async function setup(env) {
   await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
+  for (const m of ['ALTER TABLE users ADD COLUMN hidden INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN team TEXT', 'ALTER TABLE duels ADD COLUMN mode TEXT'])
+    await env.DB.prepare(m).run().catch(e => { if (!/duplicate column/i.test(String(e))) throw e; });
   if (!env.BOT_TOKEN) return '';
   const key = VERSION + ':' + env.APP_URL + ':' + await whSecret(env);
   const row = await env.DB.prepare("SELECT v FROM meta WHERE k='setup'").first();
@@ -56,6 +60,9 @@ async function setup(env) {
   const wh = await tg(env, 'setWebhook', { url: env.APP_URL + '/bot', secret_token: await whSecret(env), allowed_updates: ['message', 'callback_query', 'pre_checkout_query'] });
   if (!me.ok || !wh.ok) throw new Error('telegram setup failed');
   await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Грати', web_app: { url: env.APP_URL } } });
+  // Хто вже грав дуель, стає другом (якщо ніхто нікого не видаляв).
+  await env.DB.prepare(`INSERT OR IGNORE INTO friends(a, b) SELECT x, y FROM (SELECT d.owner x, r.user_id y FROM duels d JOIN results r ON r.duel=d.id UNION SELECT r.user_id, d.owner FROM duels d JOIN results r ON r.duel=d.id)
+    WHERE x<>y AND NOT EXISTS (SELECT 1 FROM blocks WHERE (a=x AND b=y) OR (a=y AND b=x))`).run();
   await env.DB.prepare("INSERT OR REPLACE INTO meta(k, v) VALUES('setup', ?)").bind(JSON.stringify({ key, bot: me.result.username })).run();
   return me.result.username;
 }
@@ -125,19 +132,50 @@ async function adminTickets(env, text, say) {
   return null;
 }
 const AMOUNTS = [25, 50, 100, 250];
-const befriend = (env, a, b) => [[a, b], [b, a]].map(p => env.DB.prepare('INSERT OR IGNORE INTO friends(a, b) VALUES(?, ?)').bind(...p));
+// Дружба з посилання. Видалення поважається: чужий блок не обійти, свій знімається лише явним натисканням на посилання в боті.
+const befriend = (env, me, other, explicit = false) => [
+  ...(explicit ? [env.DB.prepare('DELETE FROM blocks WHERE a=?1 AND b=?2').bind(me, other)] : []),
+  ...[[me, other], [other, me]].map(([x, y]) => env.DB.prepare('INSERT OR IGNORE INTO friends(a, b) SELECT ?1, ?2 WHERE ?1<>?2 AND EXISTS (SELECT 1 FROM users WHERE id=?3) AND NOT EXISTS (SELECT 1 FROM blocks WHERE (a=?1 AND b=?2) OR (a=?2 AND b=?1))').bind(x, y, other))];
+// Чиї результати бачить ?1: друзі та учасники спільних чатів, крім прихованих і видалених.
+const CIRCLE = `(hidden IS NOT 1 AND id NOT IN (SELECT b FROM blocks WHERE a=?1) AND id NOT IN (SELECT a FROM blocks WHERE b=?1)
+  AND (id IN (SELECT b FROM friends WHERE a=?1) OR id IN (SELECT c2.user_id FROM chats c1 JOIN chats c2 ON c1.chat=c2.chat WHERE c1.user_id=?1)))`;
+const MODES = ['classic', 'blitz', 'long', 'adj', 'dial'], TEAMS = ['Наддніпрянщина', 'Галичина', 'Гуцульщина', 'Закарпаття'];
+const shown = r => r.anon || r.hidden ? 'Анонім' : r.name;
+const approved = async env => (await env.DB.prepare("SELECT s.word, s.meaning, s.example, s.level, CASE WHEN u.anon=1 OR u.hidden=1 THEN NULL ELSE u.name END AS author FROM suggestions s LEFT JOIN users u ON u.id=s.user_id WHERE s.status='ok'").all()).results.map(w => [w.word, w.meaning, w.example, w.level, w.author || '']);
+const teamRows = async env => (await env.DB.prepare('SELECT team, COUNT(*) AS n, SUM(week_points) AS p FROM users WHERE team IS NOT NULL AND week=?1 AND week_points>0 GROUP BY team ORDER BY p DESC').bind(weekKey()).all()).results;
+
+const nameOf = async (env, id) => { const u = await env.DB.prepare('SELECT name, anon, hidden FROM users WHERE id=?').bind(id).first(); return u ? shown(u) : 'Гравець'; };
+
+/* ===== Автопости в канал ===== */
+const asset = async (env, f) => (await env.ASSETS.fetch(new Request(env.APP_URL + '/' + f))).json();
+export async function channelPost(env, bot, force = false) {
+  const ch = await env.DB.prepare("SELECT v FROM meta WHERE k='channel'").first(); if (!ch || !ch.v) return 'Канал не задано.';
+  const today = kyivDay(), last = await env.DB.prepare("SELECT v FROM meta WHERE k='posted'").first(); if (!force && last && last.v === today) return 'Сьогодні вже було.';
+  const day = Math.floor(Date.parse(today) / 864e5), wd = new Date(today).getUTCDay(), dial = wd === 2 || wd === 5;
+  const list = await asset(env, dial ? 'dialects.json' : 'words.json'), w = list[(day * 131) % list.length], opts = [w[1]];
+  for (let k = 1; opts.length < 4 && k < list.length; k++) { const o = list[(day * 131 + k * 97) % list.length][1]; if (!opts.includes(o)) opts.push(o); }
+  const at = day % 4;[opts[0], opts[at]] = [opts[at], opts[0]];
+  const r = await tg(env, 'sendPoll', { chat_id: ch.v, question: `${dial ? 'Діалектна загадка (' + w[3].toLowerCase() + ')' : 'Слово дня'}: що означає «${w[0]}»?`.slice(0, 300), options: opts.map(t => ({ text: t.slice(0, 100) })), type: 'quiz', correct_option_ids: [at], reply_markup: { inline_keyboard: [[{ text: 'Грати', url: `https://t.me/${bot}` }]] } });
+  if (!r.ok) return 'Telegram відмовив: ' + (r.description || '?');
+  await setMeta(env, 'posted', today);
+  if (wd === 0) {
+    const top = (await env.DB.prepare('SELECT name, anon, hidden, week_points AS p FROM users WHERE week=?1 AND week_points>0 AND hidden IS NOT 1 ORDER BY p DESC LIMIT 5').bind(weekKey()).all()).results, teams = await teamRows(env);
+    if (top.length) await tg(env, 'sendMessage', { chat_id: ch.v, text: 'Топ тижня\n' + top.map((u, k) => `${k + 1}. ${shown(u)}: ${u.p}`).join('\n') + (teams.length ? '\n\nКоманди\n' + teams.map(t => `${t.team}: ${t.p}`).join('\n') : '') });
+  }
+  return 'Опубліковано.';
+}
 
 async function touch(env, user, sp, initData) {
   const id = user.id, q = [env.DB.prepare('INSERT INTO users(id, name) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name').bind(id, String(user.first_name || 'Гравець').slice(0, 24))];
   const m = /^ref_(\d{1,15})$/.exec(sp || '');
-  if (m && Number(m[1]) !== id) q.push(...befriend(env, id, Number(m[1])));
+  if (m && Number(m[1]) !== id) q.push(...befriend(env, id, Number(m[1]), !initData));
   const chat = new URLSearchParams(initData).get('chat_instance');
   if (chat) q.push(env.DB.prepare('INSERT OR IGNORE INTO chats(chat, user_id) VALUES(?, ?)').bind(chat, id));
   await env.DB.batch(q);
 }
 const bad = (error, status = 400) => json({ ok: false, error }, status);
-const duelRows = async (env, duel) => (await env.DB.prepare(`SELECT r.user_id, '' AS key, r.correct, r.ms, u.name, u.anon FROM results r JOIN users u ON u.id=r.user_id WHERE r.duel=?1
-  UNION ALL SELECT 0, key, correct, ms, name || ' (гість)', 0 FROM guests WHERE duel=?1 ORDER BY correct DESC, ms LIMIT 80`).bind(duel).all()).results;
+const duelRows = async (env, duel) => (await env.DB.prepare(`SELECT r.user_id, '' AS key, r.correct, r.ms, u.name, u.anon, u.hidden FROM results r JOIN users u ON u.id=r.user_id WHERE r.duel=?1
+  UNION ALL SELECT 0, key, correct, ms, name || ' (гість)', 0, 0 FROM guests WHERE duel=?1 ORDER BY correct DESC, ms LIMIT 80`).bind(duel).all()).results;
 /* Гості з вебпосилання: без входу, лише відповідь на наявну дуель; не більше 30 гостей на дуель. Очок і рейтингу не дають. */
 async function guest(path, b, env, bot) {
   const d = await env.DB.prepare('SELECT * FROM duels WHERE id=?').bind(String(b.id || '')).first(); if (!d || d.created < Date.now() - 30 * 864e5) return bad('nf', 404);
@@ -149,8 +187,7 @@ async function guest(path, b, env, bot) {
     if (r.meta.changes) await tg(env, 'sendMessage', { chat_id: d.owner, text: `${name} (гість із посилання) відповів на твій виклик: ${b.correct} з ${words.length}.`, reply_markup: playKb(env.APP_URL + '?start=duel_' + d.id, 'Подивитися') });
   } else if (path !== 'guest/get') return bad('nf', 404);
   const rows = await duelRows(env, d.id);
-  const extra = (await env.DB.prepare("SELECT word, meaning, example, level FROM suggestions WHERE status='ok'").all()).results;
-  return json({ ok: true, bot, words, extra: extra.map(w => [w.word, w.meaning, w.example, w.level]), played: !!key && rows.some(r => r.key === key), results: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: !!key && r.key === key })) });
+  return json({ ok: true, bot, words, mode: d.mode || 'classic', from: await nameOf(env, d.owner), extra: await approved(env), played: !!key && rows.some(r => r.key === key), results: rows.map(r => ({ name: shown(r), correct: r.correct, ms: r.ms, me: !!key && r.key === key })) });
 }
 async function api(path, req, env, bot) {
   const text = await req.text(); if (text.length > 450000) return bad('size', 413);
@@ -161,33 +198,32 @@ async function api(path, req, env, bot) {
   const id = v.user.id, now = Date.now(), db = (s, ...a) => env.DB.prepare(s).bind(...a);
   if (path === 'session') {
     const u = await db('SELECT state FROM users WHERE id=?', id).first();
-    const words = (await db("SELECT word, meaning, example, level FROM suggestions WHERE status='ok'").all()).results;
-    return json({ ok: true, bot, config: await getConfig(env), state: u.state, words: words.map(w => [w.word, w.meaning, w.example, w.level]) });
+    const words = await approved(env);
+    return json({ ok: true, bot, config: await getConfig(env), state: u.state, words });
   }
   if (path === 'state') {
     if (typeof b.state !== 'string' || b.state.length > 400000) return bad('state');
+    await db('UPDATE users SET hidden=?, team=? WHERE id=?', b.hidden ? 1 : 0, TEAMS.includes(b.team) ? b.team : null, id).run();
     await db('UPDATE users SET state=?, anon=?, remind=?, last_day=?, streak=? WHERE id=?', b.state, b.anon ? 1 : 0, b.remind ? 1 : 0, /^\d{4}-\d\d-\d\d$/.test(b.last) ? b.last : null, int(b.streak, 0, 100000) ? b.streak : 0, id).run();
     return json({ ok: true });
   }
   if (path === 'score') {
-    if (!int(b.total, 1, 14) || !int(b.correct, 0, b.total)) return bad('score');
+    if (!int(b.total, 1, 20) || !int(b.correct, 0, b.total)) return bad('score');
     const w = weekKey();
     const upd = await db('UPDATE users SET points=points+?1, week_points=CASE WHEN week=?2 THEN week_points+?1 ELSE ?1 END, week=?2, last_round=?3 WHERE id=?4 AND last_round<?3-5000', b.correct, w, now, id).run();
     // Загальна статистика слів (без прив'язки до людини) — лише для зарахованих кіл.
-    const log = (Array.isArray(b.log) ? b.log.slice(0, 14) : []).filter(x => Array.isArray(x) && typeof x[0] === 'string' && x[0].length >= 2 && x[0].length <= 40 && int(x[1], 0, 1) && int(x[2], 0, 60000));
+    const log = (Array.isArray(b.log) ? b.log.slice(0, 20) : []).filter(x => Array.isArray(x) && typeof x[0] === 'string' && x[0].length >= 2 && x[0].length <= 40 && int(x[1], 0, 1) && int(x[2], 0, 60000));
     if (upd.meta.changes && log.length) await env.DB.batch(log.map(x => db('INSERT INTO wordstats(word, n, ok, ms) VALUES(?1, 1, ?2, ?3) ON CONFLICT(word) DO UPDATE SET n=n+1, ok=ok+?2, ms=ms+?3', ...x)));
     return json({ ok: true });
   }
   if (path === 'leaderboard') {
     const week = b.period === 'week';
-    const rows = (await db(`SELECT id, name, anon, json_extract(state, '$.title') AS title, ${week ? 'week_points' : 'points'} AS p FROM users WHERE last_round>0 ${week ? 'AND week=?2' : 'AND ?2 IS NOT NULL'} AND (id=?1
-      OR id IN (SELECT b FROM friends WHERE a=?1) OR id IN (SELECT c2.user_id FROM chats c1 JOIN chats c2 ON c1.chat=c2.chat WHERE c1.user_id=?1))
+    const rows = (await db(`SELECT id, name, anon, json_extract(state, '$.title') AS title, ${week ? 'CASE WHEN week=?2 THEN week_points ELSE 0 END' : 'CASE WHEN ?2 IS NULL THEN 0 ELSE points END'} AS p FROM users WHERE id=?1 OR ${CIRCLE}
       ORDER BY p DESC, id LIMIT 50`, id, weekKey()).all()).results;
     return json({ ok: true, bot, top: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, points: r.p, title: String(r.title || '').slice(0, 20), me: r.id === id })) });
   }
   if (path === 'compare') {
-    const rows = (await db(`SELECT name, anon, json_extract(state, '$.sum') AS sum FROM users WHERE id<>?1 AND state IS NOT NULL
-      AND (id IN (SELECT b FROM friends WHERE a=?1) OR id IN (SELECT c2.user_id FROM chats c1 JOIN chats c2 ON c1.chat=c2.chat WHERE c1.user_id=?1)) LIMIT 50`, id).all()).results;
+    const rows = (await db(`SELECT name, anon, json_extract(state, '$.sum') AS sum FROM users WHERE id<>?1 AND state IS NOT NULL AND ${CIRCLE} LIMIT 50`, id).all()).results;
     const keys = ['known', 'fresh', 'acc', 'week', 'streak'];
     const friends = rows.map(r => { let s = null; try { s = JSON.parse(r.sum); } catch (e) { } return s && { name: r.anon ? 'Анонім' : r.name, sum: Object.fromEntries(keys.map(k => [k, Number.isFinite(s[k]) ? s[k] : null])) }; }).filter(Boolean);
     return json({ ok: true, friends });
@@ -206,17 +242,33 @@ async function api(path, req, env, bot) {
     const r = await tg(env, 'createInvoiceLink', { title: 'Підтримка гри', description: 'Добровільний донат на «Питомі слова».', payload: 'donate:' + b.amount, provider_token: '', currency: 'XTR', prices: [{ label: 'Донат', amount: b.amount }] });
     return r.ok ? json({ ok: true, link: r.result }) : bad('invoice', 502);
   }
+  if (path.startsWith('friends/')) {
+    const other = Number(b.id);
+    if (path === 'friends/remove' && Number.isSafeInteger(other) && other !== id) await env.DB.batch([db('DELETE FROM friends WHERE (a=?1 AND b=?2) OR (a=?2 AND b=?1)', id, other), db('INSERT OR IGNORE INTO blocks(a, b) VALUES(?, ?)', id, other)]);
+    if (path === 'friends/restore' && await db('SELECT 1 FROM blocks WHERE a=? AND b=?', id, other).first()) await env.DB.batch(befriend(env, id, other, true));
+    const q = async sql => (await db(sql, id).all()).results.map(r => ({ id: r.id, name: r.anon ? 'Анонім' : r.name }));
+    return json({ ok: true, bot, me: id, friends: await q('SELECT u.id, u.name, u.anon FROM friends f JOIN users u ON u.id=f.b WHERE f.a=? ORDER BY u.name LIMIT 100'), removed: await q('SELECT u.id, u.name, u.anon FROM blocks f JOIN users u ON u.id=f.b WHERE f.a=? LIMIT 100') });
+  }
+  if (path.startsWith('tour/')) {
+    const w = weekKey();
+    if (path === 'tour/start') { const r = await db('INSERT OR IGNORE INTO tour(week, user_id) VALUES(?, ?)', w, id).run(); return r.meta.changes ? json({ ok: true, week: w }) : bad('played', 409); }
+    if (path === 'tour/finish') { if (!int(b.correct, 0, 10) || !int(b.ms, 1000, 36e5)) return bad('tour'); await db('UPDATE tour SET correct=?, ms=?, done=1 WHERE week=? AND user_id=? AND done=0', b.correct, b.ms, w, id).run(); }
+    const top = (await db('SELECT t.user_id, t.correct, t.ms, u.name, u.anon, u.hidden FROM tour t JOIN users u ON u.id=t.user_id WHERE t.week=?1 AND t.done=1 AND (u.hidden IS NOT 1 OR u.id=?2) ORDER BY t.correct DESC, t.ms LIMIT 30', w, id).all()).results;
+    return json({ ok: true, week: w, played: !!await db('SELECT 1 FROM tour WHERE week=? AND user_id=?', w, id).first(), top: top.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: r.user_id === id })), teams: await teamRows(env) });
+  }
+  if (path === 'duel/mine') return json({ ok: true, duels: (await db('SELECT d.id, d.mode, d.created, d.owner=?1 AS mine, (SELECT CASE WHEN anon=1 OR hidden=1 THEN \'Анонім\' ELSE name END FROM users WHERE id=d.owner) AS who, (SELECT COUNT(*) FROM results WHERE duel=d.id)+(SELECT COUNT(*) FROM guests WHERE duel=d.id) AS n FROM duels d WHERE d.owner=?1 OR d.id IN (SELECT duel FROM results WHERE user_id=?1) ORDER BY d.created DESC LIMIT 15', id).all()).results });
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {
-    if (!Array.isArray(b.words) || !int(b.words.length, 1, 10) || !b.words.every(w => typeof w === 'string' && w.length <= 40) || !int(b.correct, 0, b.words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
+    if (!Array.isArray(b.words) || !int(b.words.length, 1, 20) || !b.words.every(w => typeof w === 'string' && w.length <= 40) || !int(b.correct, 0, b.words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
     const c = await db('SELECT COUNT(*) AS n FROM duels WHERE owner=? AND created>?', id, now - 864e5).first(); if (c.n >= 30) return bad('limit', 429);
     const d = hex(crypto.getRandomValues(new Uint8Array(6)));
-    await env.DB.batch([db('INSERT INTO duels(id, owner, words, created) VALUES(?, ?, ?, ?)', d, id, JSON.stringify(b.words), now), result(d)]);
+    await env.DB.batch([db('INSERT INTO duels(id, owner, words, created, mode) VALUES(?, ?, ?, ?, ?)', d, id, JSON.stringify(b.words), now, MODES.includes(b.mode) ? b.mode : 'classic'), result(d)]);
     return json({ ok: true, id: d, bot });
   }
   if (path === 'duel/get' || path === 'duel/finish') {
     const d = await db('SELECT * FROM duels WHERE id=?', String(b.id || '')).first(); if (!d) return bad('nf', 404);
     const words = JSON.parse(d.words);
+    if (path === 'duel/get' && d.owner !== id) await env.DB.batch(befriend(env, id, d.owner));
     if (path === 'duel/finish') {
       if (!int(b.correct, 0, words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
       const had = await db('SELECT 1 FROM results WHERE duel=? AND user_id=?', d.id, id).first();
@@ -225,7 +277,7 @@ async function api(path, req, env, bot) {
       return json({ ok: true });
     }
     const rows = await duelRows(env, d.id);
-    return json({ ok: true, bot, words, played: rows.some(r => r.user_id === id), results: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: r.user_id === id })) });
+    return json({ ok: true, bot, words, mode: d.mode || 'classic', from: await nameOf(env, d.owner), mine: d.owner === id, played: rows.some(r => r.user_id === id), results: rows.map(r => ({ name: shown(r), correct: r.correct, ms: r.ms, me: r.user_id === id })) });
   }
   if (path === 'suggest') {
     const word = String(b.word || '').trim().toLowerCase().replace(/[’`]/g, "'");
@@ -260,6 +312,9 @@ async function botUpdate(env, up) {
       return say(x.ok ? 'Повернено.' : 'Не вдалося повернути.');
     }
     const done = await adminTickets(env, text, say); if (done) return done;
+    const ch = /^\/channel (@[A-Za-z0-9_]{4,32}|off)$/.exec(text);
+    if (ch) { await setMeta(env, 'channel', ch[1] === 'off' ? '' : ch[1]); return say(ch[1] === 'off' ? 'Автопости вимкнено.' : `Канал ${ch[1]}. Перевірка: /post`); }
+    if (text === '/post') return say(await channelPost(env, await boot(env), true));
     let m = /^\/add (\d+) ([^|]+)\|([^|]+?)(?:\|\s*([123]))?\s*$/s.exec(text);
     if (m) {
       const s = await env.DB.prepare('SELECT word FROM suggestions WHERE id=?').bind(Number(m[1])).first(); if (!s) return say('Немає такої пропозиції.');
@@ -272,8 +327,15 @@ async function botUpdate(env, up) {
   }
   const sp = /^\/start (ref_\d{1,15}|duel_[a-f0-9]{12})$/.exec(text);
   await touch(env, msg.from, sp ? sp[1] : '', '');
+  if (sp && sp[1].startsWith('duel_')) { const d = await env.DB.prepare('SELECT owner FROM duels WHERE id=?').bind(sp[1].slice(5)).first(); if (d && d.owner !== msg.from.id) await env.DB.batch(befriend(env, msg.from.id, d.owner, true)); }
   if (text === '/stop') { await env.DB.prepare('UPDATE users SET remind=0 WHERE id=?').bind(msg.from.id).run(); return say('Нагадування вимкнено.'); }
   const duel = sp && sp[1].startsWith('duel_');
+  if (sp) {
+    const owner = duel ? (await env.DB.prepare('SELECT owner FROM duels WHERE id=?').bind(sp[1].slice(5)).first())?.owner : Number(sp[1].slice(4));
+    if (owner === msg.from.id) return say('Це твоє власне запрошення. Перешли його другу.', { reply_markup: playKb(env.APP_URL + '?start=' + sp[1], 'Відкрити') });
+    const who = owner && await nameOf(env, owner);
+    if (who) return say(duel ? `${who} викликає тебе на дуель: ті самі слова, порівняємо результат. Тепер ви друзі в грі.` : `${who} запрошує тебе в «Питомі слова». Тепер ви друзі в грі. Керувати: «Результати друзів» → «Керувати друзями».`, { reply_markup: playKb(env.APP_URL + '?start=' + sp[1], duel ? 'Прийняти виклик' : 'Грати') });
+  }
   return say(duel ? 'Тебе викликають на дуель: ті самі слова, порівняємо результат.' : 'Питомі українські слова: тест рівня, щоденні кола, дуелі з друзями.', { reply_markup: playKb(env.APP_URL + (sp ? '?start=' + sp[1] : ''), duel ? 'Прийняти виклик' : 'Грати') });
 }
 export async function reminders(env) {
@@ -300,5 +362,5 @@ export default {
     }
     return api(path.slice(5), req, env, bot);
   },
-  async scheduled(ev, env) { if (env.BOT_TOKEN && env.APP_URL) { await boot(env); await daily(env); await reminders(env); } }
+  async scheduled(ev, env) { if (env.BOT_TOKEN && env.APP_URL) { const bot = await boot(env); await daily(env); await channelPost(env, bot); await reminders(env); } }
 };

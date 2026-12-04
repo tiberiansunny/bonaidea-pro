@@ -6,15 +6,16 @@ const startParam=(init&&T.initDataUnsafe.start_param)||new URLSearchParams(locat
 const KEY='ps.v1.u'+(user?user.id:'web');
 const THEMES=[['sonyah','Сонях'],['ihrovyi','Ігровий'],['nich','Нічне небо'],['vyshyvka','Вишиванка'],['petrykivka','Петриківка'],['drukarnia','Друкарня'],['plakat','Плакат'],['piksel','Піксель'],['klitynka','Клітинка'],['hazeta','Газета'],['zimiatyi','Зім’ятий папір'],['rvanyi','Рваний папір'],['kraft','Крафт'],['perhament','Пергамент'],['doshka','Крейдяна дошка'],['lon','Льон']];
 const LEVELS=['','Початківець','Знавець','Мовар'],GAP=[1,3,7,21,60];
-let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',lv:{},hist:{},unk:{},sum:null,ws:{},times:[],anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
+let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',lv:{},hist:{},unk:{},sum:null,hidden:false,team:'',tourWeek:'',ws:{},times:[],anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const day=(shift=0)=>new Date(Date.now()+shift*864e5).toLocaleDateString('en-CA',{timeZone:'Europe/Kyiv'});
 const dayNum=()=>Math.floor(Date.parse(day())/864e5);
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 async function api(path,data={}){const r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:init,sp:startParam,...data})});const j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j}
 let timer;
+const sendState=()=>api('state',{state:JSON.stringify(S),anon:S.anon,remind:S.remind,last:S.last,streak:S.streak,hidden:S.hidden,team:S.team});
 function save(){if(W.length)S.sum=summary();S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}document.documentElement.dataset.t=S.theme;
- if(init){clearTimeout(timer);timer=setTimeout(()=>api('state',{state:JSON.stringify(S),anon:S.anon,remind:S.remind,last:S.last,streak:S.streak}).catch(()=>{}),600)}}
+ if(init){clearTimeout(timer);timer=setTimeout(()=>sendState().catch(()=>{}),600)}}
 function el(tag,text,cls,on){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(on)e.onclick=on;return e}
 const btn=(t,on,cls)=>{const b=el('button',t,cls,on);b.type='button';return b};
 const row=(a,b,me)=>{const r=el('div',null,'row'+(me?' me':''));r.append(el('span',a),el('b',b));return r};
@@ -52,7 +53,7 @@ function home(){
  if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Спершу короткий тест: 12 запитань. Складність підлаштовується під твої відповіді.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
  screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),deco(row('Страйк',(alive?S.streak:0)+' дн.'),'fire'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
-  nav('play',due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),nav('duel','Дуель із другом',()=>play({duel:true})),nav('map','Діалекти',dialects),nav('chart','Моя статистика',stats),nav('star','Статуси',statuses),nav('friends','Результати друзів',()=>board('week')),nav('plus','Запропонувати слово',suggest),nav('idea','Покращити гру',tickets),nav('settings','Налаштування',settings),nav('info','Про гру',about))}
+  nav('play',due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),nav('duel','Дуель із другом',()=>lobby()),nav('star','Турнір тижня',()=>tournament()),nav('map','Діалекти',dialects),nav('chart','Моя статистика',stats),nav('star','Статуси',statuses),nav('friends','Результати друзів',()=>board('week')),nav('plus','Запропонувати слово',suggest),nav('idea','Покращити гру',tickets),nav('settings','Налаштування',settings),nav('info','Про гру',about))}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
 // Прихований таймер: час на відповідь без урахування згорнутого застосунку, не більше 60 с.
@@ -67,13 +68,16 @@ function wordList(){const rows=Object.entries(S.ws).map(([k,x])=>({k,x,hard:(x[0
  screen(el('h2','Мої слова'),card(el('p',rows.length?`Слів: ${rows.length}. Спочатку найважчі.`:'Зіграй коло, і тут з’явиться статистика.')),...rows.slice(0,100).map(r=>btn(`${r.k.replace('d:','')} · ${r.x[1]}/${r.x[0]} · ${sec(r.avg)}`,()=>wordInfo(r.k))),btn('← Назад',stats),back())}
 function wordInfo(k){const x=S.ws[k],d=k.startsWith('d:'),name=k.replace('d:',''),w=(d?DL:W).find(v=>v[0]===name),p=!d&&S.srs[name];
  screen(el('h2',name),w&&card(el('p',w[1])),row('Показів',x[0]),row('Правильно',`${x[1]} · ${Math.round(x[1]/x[0]*100)}%`),row('Середній час',sec(x[2]/x[0])),row('Останній час',sec(x[3])),row('Найшвидша правильна',x[6]?sec(x[6]):'—'),row('Довгих роздумів',x[4]),row('Востаннє',x[5]===dayNum()?'сьогодні':`${dayNum()-x[5]} дн. тому`),p&&row('Повтор',p.due<=dayNum()?'у черзі':`через ${p.due-dayNum()} дн.`),btn('← Назад',wordList),back())}
-function ask(w,label,done){const stop=stopwatch();
+function ask(w,label,done,limit=0){const stop=stopwatch(),src=DL.includes(w)?DL:W;let clock;
  const adj=x=>/(ий|ій)$/.test(x[0])&&x[0]!=='Вирій';
- let pool=W.filter(x=>x!==w&&adj(x)===adj(w));
+ let pool=src.filter(x=>x!==w&&x[1]!==w[1]&&(src===DL||adj(x)===adj(w)));
  const opts=mix([w,...mix(pool).slice(0,3)]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
- for(const o of opts){const b=btn(o[1],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';
-   const next=done(ok,ms);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2])),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});list.append(b)}
- screen(el('p',label),card(el('p','Що означає слово?'),el('h1',w[0])),list,after)}
+ for(const o of opts){const answer=timeout=>{clearTimeout(clock);const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok&&!timeout)b.className='no';
+   const next=done(ok,ms);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2]),w[4]&&src===W?el('p',`Слово запропонував: ${w[4]}`):''),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})};const b=btn(o[1],()=>answer(false));b.addEventListener('timeout',()=>answer(true));list.append(b)}
+ const bar=limit&&el('div',null,'clock');if(bar)bar.style.animationDuration=limit+'s';
+ screen(el('p',label),bar,card(el('p','Що означає слово?'),el('h1',w[0])),list,after);
+ // Бліц: час вийшов — відповідь не зарахована.
+ if(limit)clock=setTimeout(()=>{if(!list.isConnected)return;const k=opts.findIndex(o=>o!==w);list.children[k].dispatchEvent(new CustomEvent('timeout'))},limit*1000)}
 
 function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();
  (function step(){const w=mix(W.filter(x=>x[3]===lv&&!used.has(x)))[0];used.add(w);
@@ -109,38 +113,67 @@ function stats(){const m=summary(),prev=period(7,14),diff=(a,b,u)=>b==null||a==n
   row('Нових засвоєно за 7 днів',m.fresh+diff(m.fresh,prev[1]?prev[2]:null,'')),
   row('Точність за 7 днів',m.acc==null?'—':m.acc+'%'+diff(m.acc,pa,' п.')),
   row('Відповідей за 7 днів',m.week+diff(m.week,prev[1]||null,'')),
-  card(el('p','У дужках — зміна проти попередніх 7 днів.')),btn('Статистика по словах',wordList),btn('Порівняти з друзями',compare,'main'),back())}
+  card(el('p','У дужках — зміна проти попередніх 7 днів.')),btn('Статистика по словах',wordList),btn('Картинка результату',resultCard),btn('Порівняти з друзями',compare,'main'),back())}
 const METRICS=[['known','Потенційно знає слів',''],['fresh','Нових засвоєно за тиждень',''],['acc','Точність за тиждень','%'],['week','Відповідей за тиждень',''],['streak','Страйк',' дн.']];
 async function compare(){const list=el('div');list.style.cssText='display:grid;gap:10px';screen(el('h2','Я і друзі'),list,back());
  if(!init)return list.append(card(el('p','Порівняння працює в Telegram.')));
- try{save();await api('state',{state:JSON.stringify(S),anon:S.anon,remind:S.remind,last:S.last,streak:S.streak});const {friends}=await api('compare');
+ try{save();await sendState();const {friends}=await api('compare');
   if(!friends.length)return list.append(card(el('p','Поки немає друзів зі статистикою. Запроси когось через «Результати друзів» або дуель.')));
   const me=summary();for(const [k,label,u] of METRICS){const others=friends.filter(f=>typeof f.sum[k]==='number');if(me[k]==null||!others.length)continue;
    const best=others.reduce((a,b)=>b.sum[k]>a.sum[k]?b:a),avg=Math.round(others.reduce((a,f)=>a+f.sum[k],0)/others.length),below=others.filter(f=>f.sum[k]<me[k]).length;
    list.append(card(el('b',label),el('p',`Ти: ${me[k]}${u} · друзі в середньому: ${avg}${u}`),el('p',`Найкращий із друзів: ${best.name}, ${best.sum[k]}${u}`),el('p',`Ти попереду ${below} з ${others.length}`)))}
   if(!list.children.length)list.append(card(el('p','Зіграй кілька кіл, щоб було що порівнювати.')))}
  catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+const MODES={classic:['Класика','10 слів без обмеження часу'],blitz:['Бліц','5 слів, по 8 секунд на кожне'],long:['Марафон','20 слів'],adj:['Прикметники','10 прикметників'],dial:['Діалекти','10 діалектних слів']};
+const modeWords=m=>m==='blitz'?pick(5):m==='long'?pick(20):m==='adj'?mix(W.filter(x=>/(ий|ій)$/.test(x[0]))).slice(0,10):m==='dial'?mix(DL).slice(0,10):pick(10);
+function lobby(){screen(el('h2','Дуель'),card(el('p','Обери режим. Спершу граєш ти, потім надсилаєш виклик: друг отримає ті самі слова.')),...Object.entries(MODES).map(([k,[n,d]])=>btn(`${n} · ${d}`,()=>play({duel:true,mode:k}),k==='classic'?'main':'')),btn('Мої дуелі',myDuels),btn('Друзі',friends),back())}
+async function myDuels(){const list=el('div');screen(el('h2','Мої дуелі'),list,back());if(!init)return list.append(card(el('p','Дуелі зберігаються в Telegram.')));
+ try{const r=await api('duel/mine');if(!r.duels.length)list.append(card(el('p','Дуелей ще немає.')));for(const d of r.duels)list.append(btn(`${d.mine?'Мій виклик':'Від: '+d.who} · ${(MODES[d.mode]||MODES.classic)[0]} · ${new Date(d.created).toLocaleDateString('uk-UA')} · гравців: ${d.n}`,()=>showDuel(d.id)))}catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+async function friends(path='list',id){const list=el('div');screen(el('h2','Друзі'),list,back());if(!init)return list.append(card(el('p','Друзі працюють у Telegram.')));
+ try{const r=await api('friends/'+path,{id});bot=r.bot;list.append(card(el('p','Друг додається, коли відкриває твоє запрошення або дуель. Видалений не бачить твоїх результатів.')),btn('Додати: надіслати запрошення',()=>share('ref_'+r.me,'Додавайся в друзі: хто знає більше питомих слів?'),'main'));
+  for(const f of r.friends){const b=btn(`${f.name} · видалити`,()=>{if(b.dataset.sure)friends('remove',f.id);else{b.dataset.sure=1;b.textContent=`${f.name} · натисни ще раз, щоб видалити`}});list.append(b)}
+  if(!r.friends.length)list.append(card(el('p','Друзів поки немає.')));for(const f of r.removed)list.append(btn(`${f.name} · повернути`,()=>friends('restore',f.id)))}catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+// Турнір: усі грають однакові 10 слів тижня, одна спроба.
+let BASE=0;
+function weekWords(seed){let x=Number(seed)*2654435761>>>0;const rnd=()=>(x=Math.imul(x^x>>>15,2246822519)+374761393>>>0),idx=new Set();while(idx.size<10)idx.add(rnd()%BASE);return[...idx].map(i=>W[i])}
+const TEAMS=['Наддніпрянщина','Галичина','Гуцульщина','Закарпаття'];
+async function tournament(){const list=el('div');screen(el('h2','Турнір тижня'),list,back());if(!init)return list.append(card(el('p','Турнір працює в Telegram.')));
+ try{await sending;const r=await api('tour/info');
+  list.append(card(el('p','Однакові 10 слів для всіх. Одна спроба на тиждень.')),r.played?card(el('p','Цього тижня ти вже грав.')):btn('Грати турнір',async()=>{try{const s=await api('tour/start');play({tour:s.week})}catch(e){tournament()}},'main'),
+   ...r.top.map((u,k)=>row(`${k+1}. ${u.name}`,`${u.correct}/10 · ${Math.round(u.ms/1000)} с`,u.me)),card(el('b','Командний залік тижня'),el('p',S.team?`Твоя команда: ${S.team}`:'Обери команду, і твої очки підуть їй.')),
+   ...r.teams.map(t=>row(`${t.team} (${t.n})`,t.p,t.team===S.team)),btn(S.team?'Змінити команду':'Обрати команду',teams))}catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+function teams(){screen(el('h2','Команда'),...TEAMS.map(t=>btn(t,()=>{S.team=t;save();sendState().catch(()=>{}).then(tournament)},S.team===t?'main':'')),btn('Без команди',()=>{S.team='';save();tournament()}),back())}
+// Картинка результату малюється на пристрої.
+async function resultCard(){const css=getComputedStyle(document.documentElement),v=(n,d)=>css.getPropertyValue(n).trim()||d,c=document.createElement('canvas');c.width=1080;c.height=1350;const g=c.getContext('2d'),m=summary(),font=v('--head','serif');
+ await document.fonts.ready;g.fillStyle='#f6f1e3';g.fillRect(0,0,1080,1350);g.strokeStyle='#c5d6e8';g.lineWidth=2;for(let i=0;i<1350;i+=54){g.beginPath();g.moveTo(0,i);g.lineTo(1080,i);g.moveTo(i,0);g.lineTo(i,1350);g.stroke()}
+ const t=(s,y,size,color='#1f3a7a')=>{g.fillStyle=color;g.textAlign='center';g.font=`700 ${size}px ${font}, serif`;g.fillText(s,540,y,980)};
+ t('Питомі слова',200,110);t(m.known==null?`${S.points}`:`≈ ${m.known}`,600,300);t(m.known==null?'очок':'слів я, ймовірно, знаю',720,64,'#33302a');if(S.title)t(S.title,880,100,'#b3261e');t(`Страйк: ${m.streak} дн. · очки: ${S.points}`,1020,54,'#33302a');t('А ти? t.me/'+(bot||'pytomislova_bot'),1230,56);
+ const img=el('img');img.src=c.toDataURL('image/png');img.alt='Картинка результату';img.style.cssText='width:100%;border-radius:12px';
+ const blob=await new Promise(r=>c.toBlob(r,'image/png')),file=new File([blob],'pytomi.png',{type:'image/png'}),can=navigator.canShare&&navigator.canShare({files:[file]});
+ screen(el('h2','Мій результат'),img,card(el('p','Затисни картинку, щоб зберегти або переслати.')),can&&btn('Поділитися картинкою',()=>navigator.share({files:[file]}).catch(()=>{}),'main'),btn('Надіслати запрошення',()=>share('ref_'+(user?user.id:0),'Перебий мій результат у «Питомих словах».')),back())}
 function learn(w,ok,ms=0){const slow=ms>0&&record(w[0],ok,ms);track(w,ok);S.lit=[S.lit[0]+(ok?1:0),S.lit[1]+1];retitle();const p=S.srs[w[0]]||{b:0};if(ok&&slow){p.b=Math.max(p.b,1);p.due=dayNum()+1}else{p.b=ok?Math.min(p.b+1,GAP.length):0;p.due=dayNum()+(ok?GAP[p.b-1]:1)}S.srs[w[0]]=p}
 function streak(){const t=day();if(S.last===t)return;const week=Math.floor((dayNum()+3)/7);
  if(S.last===day(-1))S.streak++;else if(S.last===day(-2)&&S.freeze!==String(week)){S.streak++;S.freeze=String(week)}else S.streak=1;S.last=t}
 
-function play({duel=false,join=null}={}){
+function play({duel=false,join=null,mode='classic',tour=''}={}){
+ if(join)mode=join.mode||'classic';const dial=mode==='dial',src=dial?DL:W;
  const log=[];
- const words=join?join.words.map(n=>W.find(w=>w[0]===n)).filter(Boolean):pick(duel?10:C.round);let i=0,c=0,ms=0;const missed=[];
+ const words=tour?weekWords(tour):join?join.words.map(n=>src.find(w=>w[0]===n)).filter(Boolean):duel?modeWords(mode):pick(C.round);let i=0,c=0,ms=0;const missed=[];
  if(!words.length)return home();
- (function step(){const t0=Date.now();ask(words[i],`${join?'Дуель':'Коло'} · ${i+1} з ${words.length}`,(ok,took)=>{ms+=Date.now()-t0;log.push([words[i][0],ok?1:0,took]);if(ok)c++;else missed.push(words[i][0]);learn(words[i],ok,took);save();return()=>++i<words.length?step():end()})})();
+ (function step(){const t0=Date.now();ask(words[i],`${tour?'Турнір':join||duel?'Дуель':'Коло'} · ${i+1} з ${words.length}`,(ok,took)=>{ms+=Date.now()-t0;log.push([words[i][0],ok?1:0,took]);if(ok)c++;else missed.push(words[i][0]);if(dial){record('d:'+words[i][0],ok,took);const g=words[i][3],x=S.dial[g]||[0,0];S.dial[g]=[x[0]+(ok?1:0),x[1]+1]}else learn(words[i],ok,took);save();return()=>++i<words.length?step():end()},mode==='blitz'?8:0)})();
  function end(){S.points+=c;streak();save();
   if(init)sending=api('score',{correct:c,total:words.length,log}).catch(()=>{});
   const info=el('div');info.style.cssText='display:grid;gap:10px';
-  screen(el('h1',`${c} з ${words.length}`),card(el('p',`Час: ${Math.round(ms/1000)} с · страйк: ${S.streak} дн.`),el('p',missed.length?'Повторимо: '+missed.join(', '):'Без помилок.')),info,btn('Ще коло',()=>play(),'main'),back());
+  screen(el('h1',`${c} з ${words.length}`),card(el('p',`Час: ${Math.round(ms/1000)} с · страйк: ${S.streak} дн.`),el('p',missed.length?'Повторимо: '+missed.join(', '):'Без помилок.')),info,btn('Ще коло',()=>play(),'main'),btn('Картинка результату',resultCard),back());
+  if(tour){sending=Promise.resolve(sending).then(()=>api('tour/finish',{correct:c,ms:Math.max(1000,ms)})).catch(()=>{});info.append(btn('Таблиця турніру',tournament))}
   if(!init){if(duel)info.append(card(el('p','Дуелі працюють у Telegram.')));return}
   const result={correct:c,ms:Math.max(1000,ms)};
-  if(duel)api('duel/create',{words:words.map(w=>w[0]),...result}).then(r=>{bot=r.bot;info.append(btn('Надіслати виклик другу',()=>share('duel_'+r.id,`Мій результат ${c} з ${words.length}. Перебий!`),'main'),btn('Хто відповів на виклик',()=>showDuel(r.id)))}).catch(()=>info.append(card(el('p','Не вдалося створити дуель.'))));
+  if(duel)api('duel/create',{words:words.map(w=>w[0]),mode,...result}).then(r=>{bot=r.bot;info.append(btn('Надіслати виклик другу',()=>share('duel_'+r.id,`Мій результат ${c} з ${words.length}. Перебий!`),'main'),btn('Хто відповів на виклик',()=>showDuel(r.id)))}).catch(()=>info.append(card(el('p','Не вдалося створити дуель.'))));
   if(join)api('duel/finish',{id:join.id,...result}).then(()=>showDuel(join.id)).catch(()=>info.append(card(el('p','Не вдалося зберегти результат дуелі.'))))}}
 // Запрошення: Telegram-посилання або вебпосилання, яке відкривається з будь-якого месенджера.
 const outside=u=>init&&T&&T.openLink?T.openLink(u):window.open(u,'_blank');
-const webLink=param=>`${location.origin}/?${param.startsWith('duel_')?'duel':'ref'}=${param.replace(/^(duel|ref)_/,'')}`;
-function share(param,text){const web=webLink(param),tgu=`https://t.me/${bot}?start=${param}`,msg=el('p','Вебпосилання відкривається в браузері з будь-якого месенджера.'),field=el('input');field.readOnly=true;field.value=web;field.setAttribute('aria-label','Посилання');
+const webLink=param=>`${location.origin}/?${param.startsWith('duel_')?'duel':'ref'}=${param.replace(/^(duel|ref)_/,'')}${param.startsWith('ref_')&&user&&!S.anon&&!S.hidden?'&n='+encodeURIComponent(user.first_name||''):''}`;
+function share(param,text){if(user&&!S.anon&&!S.hidden&&user.first_name)text=`${user.first_name}: ${text}`;const web=webLink(param),tgu=`https://t.me/${bot}?start=${param}`,msg=el('p','Вебпосилання відкривається в браузері з будь-якого месенджера.'),field=el('input');field.readOnly=true;field.value=web;field.setAttribute('aria-label','Посилання');
  const copy=async()=>{field.select();try{await navigator.clipboard.writeText(web);msg.textContent='Скопійовано. Встав у Viber, Signal, Messenger чи SMS.'}catch(e){msg.textContent='Виділи посилання й скопіюй вручну.'}};
  screen(el('h2','Надіслати другу'),card(msg),field,btn('Telegram',()=>T.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(tgu)}&text=${encodeURIComponent(text)}`),'main'),
   btn('Копіювати посилання',copy),btn('WhatsApp',()=>outside(`https://wa.me/?text=${encodeURIComponent(text+' '+web)}`)),navigator.share&&btn('Інші застосунки',()=>navigator.share({text,url:web}).catch(()=>{})),back())}
@@ -149,23 +182,23 @@ const toTg=(param,label)=>bot&&btn(label,()=>outside(`https://t.me/${bot}?start=
 function guestKey(){let k='';try{k=localStorage.getItem('ps.guest')||''}catch(e){}if(!k){k=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('ps.guest',k)}catch(e){}}return k}
 async function guestDuel(id){const key=guestKey();try{const d=await api('guest/get',{id,key});bot=d.bot;for(const w of d.extra)if(!W.some(x=>x[0]===w[0]))W.push(w);
   const name=el('input');name.placeholder='Твоє імʼя';name.maxLength=20;name.setAttribute('aria-label','Імʼя');const msg=el('p',`Виклик: ${d.words.length} слів. Без реєстрації.`);
-  screen(el('h2','Питомі слова'),card(msg),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&name,
-   !d.played&&btn('Прийняти виклик',()=>{const n=name.value.trim();if(n.length<2)return msg.textContent='Впиши імʼя (від 2 літер).';guestRound(id,n,d.words.map(x=>W.find(w=>w[0]===x)).filter(Boolean))},'main'),toTg('duel_'+id,'Відкрити гру в Telegram'),
+  screen(el('h2','Питомі слова'),card(el('h2',`${d.from} викликає тебе`),msg),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&name,
+   !d.played&&btn('Прийняти виклик',()=>{const n=name.value.trim();if(n.length<2)return msg.textContent='Впиши імʼя (від 2 літер).';guestRound(id,n,d.words.map(x=>(d.mode==='dial'?DL:W).find(w=>w[0]===x)).filter(Boolean),d.mode==='blitz'?8:0)},'main'),toTg('duel_'+id,'Відкрити гру в Telegram'),
    btn('Переслати цей виклик',()=>share('duel_'+id,'Перевір, скільки питомих слів ти знаєш.')))}
  catch(e){screen(card(el('p','Дуель не знайдено або вона застаріла.')))}}
-function guestRound(id,name,words){let i=0,c=0,ms=0;if(!words.length)return guestDuel(id);
+function guestRound(id,name,words,limit){let i=0,c=0,ms=0;if(!words.length)return guestDuel(id);
  (function step(){ask(words[i],`Дуель · ${i+1} з ${words.length}`,(ok,took)=>{ms+=took;if(ok)c++;return async()=>{if(++i<words.length)return step();
-  try{await api('guest/finish',{id,key:guestKey(),name,correct:c,ms:Math.max(1000,ms)});guestDuel(id)}catch(e){screen(el('h1',`${c} з ${words.length}`),card(el('p','Результат не збережено.')),btn('Назад',()=>guestDuel(id),'main'))}}})})()}
-async function welcome(ref){try{bot=(await (await fetch('/health')).json()).bot}catch(e){}
- screen(el('h1','Питомі слова'),card(el('p','Друг кличе перевірити, хто знає більше питомих слів. Повна гра з дуелями та рейтингом працює в Telegram.')),toTg('ref_'+ref,'Грати в Telegram'),btn('Спробувати в браузері',home))}
+  try{await api('guest/finish',{id,key:guestKey(),name,correct:c,ms:Math.max(1000,ms)});guestDuel(id)}catch(e){screen(el('h1',`${c} з ${words.length}`),card(el('p','Результат не збережено.')),btn('Назад',()=>guestDuel(id),'main'))}}},limit)})()}
+async function welcome(ref){const who=(new URLSearchParams(location.search).get('n')||'').slice(0,24)||'Друг';try{bot=(await (await fetch('/health')).json()).bot}catch(e){}
+ screen(el('h1','Питомі слова'),card(el('h2',`${who} запрошує тебе`),el('p','Кличе перевірити, хто знає більше питомих слів. Повна гра з дуелями та рейтингом працює в Telegram.')),toTg('ref_'+ref,'Грати в Telegram'),btn('Спробувати в браузері',home))}
 async function showDuel(id){try{const d=await api('duel/get',{id});bot=d.bot;
- screen(el('h2','Дуель'),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&btn('Прийняти виклик',()=>play({join:{id,words:d.words}}),'main'),d.played&&btn('Оновити',()=>showDuel(id)),back())}
+ const [mn,md]=MODES[d.mode]||MODES.classic;screen(el('h2','Дуель'),card(el('h2',d.mine?'Твій виклик':`${d.from} викликає тебе`),el('b',mn),el('p',md+(d.played?'':'. Відповіді почнуться після кнопки.'))),...d.results.map((r,k)=>row(`${k+1}. ${r.name}`,`${r.correct}/${d.words.length} · ${Math.round(r.ms/1000)} с`,r.me)),!d.played&&btn('Прийняти виклик',()=>play({join:{id,words:d.words,mode:d.mode}}),'main'),d.played&&btn('Оновити',()=>showDuel(id)),back())}
  catch(e){screen(card(el('p','Дуель не знайдено.')),back())}}
 
 async function board(period){const list=el('div');list.style.cssText='display:grid;gap:8px';const tabs=el('div',null,'two');
  tabs.append(btn('Тиждень',()=>board('week'),period==='week'?'main':''),btn('Увесь час',()=>board('all'),period==='all'?'main':''));
  const invite=btn('Запросити друга',()=>share('ref_'+user.id,'Хто знає більше питомих слів?'),'main');invite.hidden=true;
- screen(el('h2','Результати друзів'),tabs,list,invite,back());
+ screen(el('h2','Результати друзів'),tabs,list,invite,btn('Керувати друзями',()=>friends()),back());
  if(!init)return list.append(card(el('p','Рейтинг працює в Telegram.')));
  try{await sending;const r=await api('leaderboard',{period});bot=r.bot;invite.hidden=false;list.replaceChildren(...r.top.map((u,k)=>row(`${k+1}. ${u.name}${u.title?' · '+u.title:''}`,u.points,u.me)));if(!r.top.length)list.append(card(el('p','Ще немає результатів.')))}
  catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
@@ -211,7 +244,7 @@ function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30
   if(W.some(x=>x[0].toLowerCase()===w.toLowerCase()))return msg.textContent='Таке слово вже є в грі.';
   try{await api('suggest',{word:w});i.value='';msg.textContent='Дякуємо, слово в черзі на перевірку.'}catch(e){msg.textContent=e.message==='limit'?'На сьогодні ліміт пропозицій вичерпано.':'Потрібне одне українське слово.'}},'main'),back())}
 function settings(){const flip=(label,k,after)=>btn(`${label}: ${S[k]?'так':'ні'}`,()=>{S[k]=!S[k];save();after&&after();settings()});
- screen(el('h2','Налаштування'),btn('Тема оформлення',themes),btn(`Рівень: ${LEVELS[S.level]}`,()=>choose(S.level)),btn('Пройти тест ще раз',test),flip('Анонімно в рейтингу','anon'),
+ screen(el('h2','Налаштування'),btn('Тема оформлення',themes),btn(`Рівень: ${LEVELS[S.level]}`,()=>choose(S.level)),btn('Пройти тест ще раз',test),flip('Анонімно в рейтингу','anon'),flip('Приховати мої результати','hidden'),btn('Друзі',()=>friends()),
   flip('Нагадування ввечері','remind',()=>{if(S.remind&&T&&T.requestWriteAccess&&T.isVersionAtLeast('6.9'))T.requestWriteAccess()}),back())}
 function themes(){screen(el('h2','Оформлення'),...THEMES.map(([id,n])=>btn(n,()=>{S.theme=id;save();themes()},S.theme===id?'main':'')),back())}
 
@@ -223,9 +256,11 @@ const under=(fn,parent)=>(...a)=>{up=parent;return fn(...a)};
 home=under(home,null);test=under(test,()=>home());choose=under(choose,()=>home());play=under(play,()=>home());showDuel=under(showDuel,()=>home());dialects=under(dialects,()=>home());dialRound=under(dialRound,()=>dialects());
 stats=under(stats,()=>home());compare=under(compare,()=>stats());wordList=under(wordList,()=>stats());wordInfo=under(wordInfo,()=>wordList());statuses=under(statuses,()=>home());board=under(board,()=>home());suggest=under(suggest,()=>home());
 tickets=under(tickets,()=>home());ticket=under(ticket,()=>tickets());myTickets=under(myTickets,()=>tickets());settings=under(settings,()=>home());themes=under(themes,()=>S.level?settings():home());about=under(about,()=>home());donate=under(donate,()=>about());
+lobby=under(lobby,()=>home());myDuels=under(myDuels,()=>lobby());friends=under(friends,()=>home());tournament=under(tournament,()=>home());teams=under(teams,()=>tournament());resultCard=under(resultCard,()=>home());
 share=under(share,()=>home());guestDuel=under(guestDuel,()=>home());guestRound=under(guestRound,id=>home());welcome=under(welcome,null);
 (async()=>{document.documentElement.dataset.t=S.theme;
  try{[W,DL]=await Promise.all(['words.json','dialects.json'].map(async f=>(await fetch(f)).json()))}catch(e){return screen(card(el('p','Не вдалося завантажити слова. Онови сторінку.')))}
+ BASE=W.length;
  if(init)try{const r=await api('session');bot=r.bot;if(r.config)C=r.config;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
   if(r.state){const old=JSON.parse(r.state);if(old.updated>S.updated)Object.assign(S,old)}document.documentElement.dataset.t=S.theme}catch(e){}
  const q=new URLSearchParams(location.search),gd=q.get('duel'),gr=q.get('ref');
