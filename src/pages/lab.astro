@@ -1,0 +1,47 @@
+---
+import Base from '../layouts/Base.astro';
+import { lab } from '../data/lab';
+---
+<Base title="Lab — Bonaidea" description="Games, Telegram Mini Apps and automation experiments built with code and AI. Each runs independently on its own subdomain.">
+  <section class="page" data-hero>
+    <div class="wrap">
+      <p class="mono" data-fade>lab</p>
+      <h1 class="display" data-reveal="lines">Lab</h1>
+      <p class="muted lead" data-fade>Games, Telegram Mini Apps and automation experiments. The same approach as the client work: built in code, shipped fast, measured.</p>
+      <div class="grid">
+        {lab.map((it) => (
+          <article class="card" data-reveal="up">
+            <div class="top mono">
+              <span class:list={['st', it.status]}>{it.status}</span>
+              {it.lang && <span>{it.lang}</span>}
+            </div>
+            <h2 class="h3">{it.t}</h2>
+            <p class="muted">{it.d}</p>
+            <ul class="tags mono">{it.tags.map((x) => <li>{x}</li>)}</ul>
+            <div class="links">
+              <a href={it.url} class="btn" target="_blank" rel="noopener" data-magnetic>Open</a>
+              {it.tg && <a href={`https://t.me/${it.tg}`} class="btn btn--ghost" target="_blank" rel="noopener" data-magnetic>Telegram</a>}
+            </div>
+          </article>
+        ))}
+      </div>
+      <p class="mono note">Need something like this for your product? <a href="/contact/" class="accent">Get in touch</a>.</p>
+    </div>
+  </section>
+</Base>
+<style>
+  .page { padding-top: 180px; }
+  h1 { margin: 16px 0 24px; }
+  .lead { max-width: 600px; margin: 0 0 64px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 24px; margin-bottom: 64px; }
+  .card { display: flex; flex-direction: column; gap: 16px; padding: 32px; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+  .card h2, .card p { margin: 0; }
+  .top { display: flex; gap: 12px; align-items: center; }
+  .st { padding: 4px 10px; border-radius: var(--r-pill); background: var(--raised); }
+  .st.live { color: #3ECF8E; }
+  .st.beta { color: var(--accent-text); }
+  .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .tags li { padding: 4px 10px; border: 1px solid var(--hairline); border-radius: var(--r-pill); }
+  .links { display: flex; gap: 12px; margin-top: auto; padding-top: 8px; }
+  .note a { text-decoration: underline; }
+</style>
