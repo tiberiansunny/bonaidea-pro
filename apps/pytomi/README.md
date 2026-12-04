@@ -27,7 +27,7 @@ Telegram Mini App: тест рівня, інтервальні повтори, �
 Меню «Про гру»: автор, можливості, технології, дані. Донат — Telegram Stars (25/50/100/250). Адмін: /refund id. Команди користувача: /paysupport, /terms.
 
 ## Джерела
-Нові слова звірені з реєстром mph_ua.db (https://github.com/LinguisticAndInformationSystems/mphdict, ODbL 1.0). Тлумачення й приклади власні.
+Нові слова звірені з реєстром mph_ua.db (https://github.com/LinguisticAndInformationSystems/mphdict, ODbL 1.0). Частина тлумачень — зі словника синонімів synsets_ua.db того ж проєкту (ODbL 1.0), решта та приклади власні. pos.json — частини мови, trick.json — співзвучні слова для варіанта-пастки.
 
 ## Дуель поза Telegram
 Посилання /?duel=<id> відкривається в браузері: гість грає під імʼям, без очок; до 30 гостей на дуель, дуель доступна 30 днів. /?ref=<id> — запрошення з кнопкою в Telegram.

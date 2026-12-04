@@ -89,10 +89,21 @@ const voice=()=>window.speechSynthesis&&speechSynthesis.getVoices().find(v=>/^uk
 if(window.speechSynthesis)speechSynthesis.getVoices();
 const say=t=>voice()&&btn('🔊 Вимовити',()=>{const u=new SpeechSynthesisUtterance(t);u.voice=voice();u.lang='uk-UA';speechSynthesis.cancel();speechSynthesis.speak(u)});
 let ST={};const stressed=w=>ST[w]||w;
+// Частини мови (pos.json) і співзвучні «пастки» (trick.json): три варіанти тієї ж частини мови, один із них — зі схожим словом, але іншим значенням.
+let PS={},TR={};
+const pos=x=>PS[x[0]]||(/(ти|тися)$/.test(x[0])?'v':/(ий|ій|їй)$/.test(x[0])&&x[0]!=='Вирій'?'a':'n');
+const gist=x=>new Set((x[1].toLowerCase().match(/[а-щьюяєіїґ']{5,}/g)||[]).map(t=>t.slice(0,5)));
+function distract(w,src){const out=[],seen=[gist(w)],fits=x=>x&&x!==w&&!out.includes(x)&&x[1]!==w[1]&&![...gist(x)].some(t=>seen[0].has(t));
+ const add=x=>{out.push(x)};
+ if(src===W&&Math.random()<.75){const t=mix((TR[w[0]]||[]).map(n=>W.find(x=>x[0]===n)).filter(fits))[0];if(t)add(t)}
+ const trap=out[0],same=mix(src.filter(x=>pos(x)===pos(w)));
+ for(const x of same){if(out.length===3)break;if(fits(x))add(x)}
+ for(const x of mix([...W])){if(out.length===3)break;if(fits(x))add(x)}
+ return{list:out,trap}}
 // «Встав слово»: у прикладі ховаємо форму слова (збіг за основою).
 function blank(w){const stem=w[0].toLowerCase().slice(0,Math.max(3,w[0].length-3)),m=(w[2].match(/[\p{L}'’-]+/gu)||[]).find(t=>t.toLowerCase().startsWith(stem));return m?w[2].replace(m,'_____'):null}
-function askFill(w,label,done){const stop=stopwatch(),adj=x=>/(ий|ій)$/.test(x[0]),opts=mix([w,...mix(W.filter(x=>x!==w&&adj(x)===adj(w))).slice(0,3)]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
- for(const o of opts){const b=btn(o[0],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';const next=done(ok,ms);after.append(card(el('b',`${stressed(w[0])} — ${w[1]}`),el('p',w[2])),say(w[0])||'',btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});list.append(b)}
+function askFill(w,label,done){const stop=stopwatch(),{list:wrong,trap}=distract(w,W),opts=mix([w,...wrong]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
+ for(const o of opts){const b=btn(o[0],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';const next=done(ok,ms);after.append(card(el('b',`${stressed(w[0])} — ${w[1]}`),el('p',w[2]),!ok&&o===trap?el('p',`Пастка: це співзвучне слово «${trap[0]}».`):''),say(w[0])||'',btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});list.append(b)}
  screen(el('p',label),card(el('p','Яке слово пропущено? Форма в реченні може відрізнятися.'),el('h2',blank(w))),list,after)}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
@@ -109,11 +120,9 @@ function wordList(){const rows=Object.entries(S.ws).map(([k,x])=>({k,x,hard:(x[0
 function wordInfo(k){const x=S.ws[k],d=k.startsWith('d:'),name=k.replace('d:',''),w=(d?DL:W).find(v=>v[0]===name),p=!d&&S.srs[name];
  screen(el('h2',name),w&&card(el('p',w[1])),row('Показів',x[0]),row('Правильно',`${x[1]} · ${Math.round(x[1]/x[0]*100)}%`),row('Середній час',sec(x[2]/x[0])),row('Останній час',sec(x[3])),row('Найшвидша правильна',x[6]?sec(x[6]):'—'),row('Довгих роздумів',x[4]),row('Востаннє',x[5]===dayNum()?'сьогодні':`${dayNum()-x[5]} дн. тому`),p&&row('Повтор',p.due<=dayNum()?'у черзі':`через ${p.due-dayNum()} дн.`),btn('← Назад',wordList),back())}
 function ask(w,label,done,limit=0){const stop=stopwatch(),src=DL.includes(w)?DL:W;let clock;
- const adj=x=>/(ий|ій)$/.test(x[0])&&x[0]!=='Вирій';
- let pool=src.filter(x=>x!==w&&x[1]!==w[1]&&(src===DL||adj(x)===adj(w)));
- const opts=mix([w,...mix(pool).slice(0,3)]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
+ const {list:wrong,trap}=distract(w,src),opts=mix([w,...wrong]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
  for(const o of opts){const answer=timeout=>{clearTimeout(clock);const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok&&!timeout)b.className='no';
-   const next=done(ok,ms);after.append(card(el('b',`${src===W?stressed(w[0]):w[0]} — ${w[1]}`),el('p',w[2]),w[4]&&src===W?el('p',`Слово запропонував: ${w[4]}`):''),say(w[0])||'',btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})};const b=btn(o[1],()=>answer(false));b.addEventListener('timeout',()=>answer(true));list.append(b)}
+   const next=done(ok,ms);after.append(card(el('b',`${src===W?stressed(w[0]):w[0]} — ${w[1]}`),el('p',w[2]),!ok&&o===trap?el('p',`Пастка: це значення співзвучного слова «${trap[0]}».`):'',w[4]&&src===W?el('p',`Слово запропонував: ${w[4]}`):''),say(w[0])||'',btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})};const b=btn(o[1],()=>answer(false));b.addEventListener('timeout',()=>answer(true));list.append(b)}
  const bar=limit&&el('div',null,'clock');if(bar)bar.style.animationDuration=limit+'s';
  screen(el('p',label),bar,card(el('p','Що означає слово?'),el('h1',w[0])),list,after);
  // Бліц: час вийшов — відповідь не зарахована.
@@ -276,7 +285,7 @@ function about(){const block=(h,...l)=>card(el('b',h),...l.map(t=>el('p',t)));
   block('Можливості','Тест рівня, щоденні кола, повторення з інтервалами, страйки й нагадування.','Дуелі та рейтинг друзів, статуси, діалектні режими.','Статистика по кожному слову, швидкість відповіді (прихований лічильник), порівняння з друзями.','Пропозиції слів, тікети покращень, 16 оформлень.'),
   block('Технології','Telegram Mini App і Bot API, чистий JavaScript, HTML, CSS.','Cloudflare Workers і база D1.'),
   block('Дані','Зберігаються імʼя з Telegram, прогрес, статистика відповідей і твої тікети. Анонімний режим ховає імʼя від інших.'),
-  block('Джерела','Нові слова звірені з реєстром граматичного словника mphdict, ліцензія ODbL 1.0. Тлумачення й приклади власні.'),
+  block('Джерела','Нові слова звірені з реєстром граматичного словника mphdict, ліцензія ODbL 1.0. Частина тлумачень — зі словника синонімів mphdict (ODbL 1.0), решта та приклади власні.'),
   block('Автор','Денис Чернобаєв · Bona Idea'),
   btn('bonaidea.pro',()=>T&&T.openLink?T.openLink('https://bonaidea.pro'):window.open('https://bonaidea.pro','_blank')),btn('Підтримати ⭐',donate,'main'),back())}
 function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30;i.setAttribute('aria-label','Нове слово');const msg=el('p','Напиши лише слово. Опис додамо після перевірки.');
@@ -305,6 +314,7 @@ share=under(share,()=>home());guestDuel=under(guestDuel,()=>home());guestRound=u
  try{[W,DL]=await Promise.all(['words.json','dialects.json'].map(async f=>(await fetch(f)).json()))}catch(e){return screen(card(el('p','Не вдалося завантажити слова. Онови сторінку.')))}
  BASE=W.length;S.best=Math.max(S.best,S.streak);
  fetch('stress.json').then(r=>r.json()).then(x=>ST=x).catch(()=>{});
+ fetch('pos.json').then(r=>r.json()).then(x=>PS=x).catch(()=>{});fetch('trick.json').then(r=>r.json()).then(x=>TR=x).catch(()=>{});
  if(init)try{const r=await api('session');bot=r.bot;if(r.config)C=r.config;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
   if(r.state){const old=JSON.parse(r.state);if(old.updated>S.updated)Object.assign(S,old)}document.documentElement.dataset.t=S.theme}catch(e){}
  const q=new URLSearchParams(location.search),gd=q.get('duel'),gr=q.get('ref');
