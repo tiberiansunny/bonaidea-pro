@@ -125,6 +125,13 @@ try:
         a.get_by_role('button',name='Остання дуель').first.click();a.get_by_role('button',name='Реванш').click()
         while a.get_by_role('button',name='Надіслати виклик другу').count()==0:rounds(a,1);a.wait_for_timeout(200)
         assert any('реванш' in m[1].get('text','') for m in sent)
+        l1=page(a.context.browser,1,'',errs);l1.wait_for_selector('text=Разом');l1.get_by_role('button',name='Разом').click();l1.get_by_role('button',name='Жива дуель').click();l1.get_by_role('button',name='Створити кімнату').click();l1.wait_for_selector('text=Твоє лобі')
+        rid=None
+        l1.get_by_role('button',name='Запросити в кімнату').click();l1.get_by_role('button',name='Telegram',exact=True).click();rid=urllib.parse.unquote(urllib.parse.unquote(l1.evaluate('window.shared'))).split('start=')[1].split('&')[0];l1.get_by_role('button',name='Повернутися в лобі').click()
+        l2=page(a.context.browser,2,rid,errs);l2.wait_for_selector('text=Лобі: U1');l1.wait_for_selector('text=U2');l1.screenshot(path='/tmp/lobby2.png');l1.get_by_role('button',name='Почати для всіх').click()
+        l2.wait_for_selector('text=Жива дуель · 1',timeout=15000);l1.wait_for_selector('text=Жива дуель · 1',timeout=15000)
+        rounds(l1,10);rounds(l2,10);l1.wait_for_selector('text=Переміг',timeout=15000);l2.wait_for_selector('text=Переміг',timeout=15000);l1.screenshot(path='/tmp/live.png')
+        assert post('/api/live/state',{'initData':init(5),'id':rid[5:]})==404
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

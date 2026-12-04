@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -44,6 +44,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS guests (duel TEXT, key TEXT, name TEXT, correct INTEGER, ms INTEGER, PRIMARY KEY (duel, key))',
   'CREATE TABLE IF NOT EXISTS blocks (a INTEGER, b INTEGER, PRIMARY KEY (a, b))',
   'CREATE TABLE IF NOT EXISTS tour (week TEXT, user_id INTEGER, correct INTEGER DEFAULT 0, ms INTEGER DEFAULT 0, done INTEGER DEFAULT 0, PRIMARY KEY (week, user_id))',
+  'CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, owner INTEGER, words TEXT, start INTEGER DEFAULT 0, created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS players (room TEXT, user_id INTEGER, done INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, ms INTEGER DEFAULT 0, PRIMARY KEY (room, user_id))',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'
 ];
 let ready = null;
@@ -264,6 +266,26 @@ async function api(path, req, env, bot) {
     return json({ ok: true, list: [...by.values()].slice(0, 50) });
   }
   if (path === 'duel/mine') return json({ ok: true, duels: (await db('SELECT d.id, d.mode, d.created, d.owner=?1 AS mine, (SELECT CASE WHEN anon=1 OR hidden=1 THEN \'Анонім\' ELSE name END FROM users WHERE id=d.owner) AS who, (SELECT COUNT(*) FROM results WHERE duel=d.id)+(SELECT COUNT(*) FROM guests WHERE duel=d.id) AS n FROM duels d WHERE d.owner=?1 OR d.id IN (SELECT duel FROM results WHERE user_id=?1) ORDER BY d.created DESC LIMIT 15', id).all()).results });
+  if (path.startsWith('live/')) {
+    if (path === 'live/create') {
+      if (!Array.isArray(b.words) || b.words.length !== 10 || !b.words.every(w => typeof w === 'string' && w.length <= 40)) return bad('live');
+      const c = await db('SELECT COUNT(*) AS n FROM rooms WHERE owner=? AND created>?', id, now - 36e5).first(); if (c.n >= 20) return bad('limit', 429);
+      const r = hex(crypto.getRandomValues(new Uint8Array(6)));
+      await env.DB.batch([db('INSERT INTO rooms(id, owner, words, created) VALUES(?, ?, ?, ?)', r, id, JSON.stringify(b.words), now), db('INSERT INTO players(room, user_id) VALUES(?, ?)', r, id)]);
+      return json({ ok: true, id: r, bot });
+    }
+    const r = await db('SELECT * FROM rooms WHERE id=? AND created>?', String(b.id || ''), now - 36e5).first(); if (!r) return bad('nf', 404);
+    const inside = await db('SELECT 1 FROM players WHERE room=? AND user_id=?', r.id, id).first();
+    if (path === 'live/join' && !inside) {
+      if (r.start) return bad('started', 409);
+      const x = await db('INSERT INTO players(room, user_id) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM players WHERE room=?1) < 8', r.id, id).run(); if (!x.meta.changes) return bad('full', 409);
+      await env.DB.batch(befriend(env, id, r.owner));
+    } else if (!inside) return bad('nf', 404);
+    if (path === 'live/start' && r.owner === id && !r.start) { r.start = now + 4000; await db('UPDATE rooms SET start=? WHERE id=?', r.start, r.id).run(); }
+    if (path === 'live/progress' && r.start && int(b.done, 0, 10) && int(b.correct, 0, b.done) && int(b.ms, 0, 36e5)) await db('UPDATE players SET done=?1, correct=?2, ms=?3 WHERE room=?4 AND user_id=?5 AND done<=?1', b.done, b.correct, b.ms, r.id, id).run();
+    const rows = (await db('SELECT p.user_id, p.done, p.correct, p.ms, u.name, u.anon, u.hidden FROM players p JOIN users u ON u.id=p.user_id WHERE p.room=? ORDER BY p.correct DESC, p.done DESC, p.ms', r.id).all()).results;
+    return json({ ok: true, bot, id: r.id, words: JSON.parse(r.words), owner: r.owner === id, from: await nameOf(env, r.owner), wait: r.start ? Math.max(0, r.start - now) : null, players: rows.map(p => ({ name: shown(p), done: p.done, correct: p.correct, ms: p.ms, me: p.user_id === id })) });
+  }
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {
     if (!Array.isArray(b.words) || !int(b.words.length, 1, 20) || !b.words.every(w => typeof w === 'string' && w.length <= 40) || !int(b.correct, 0, b.words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
@@ -337,11 +359,15 @@ async function botUpdate(env, up) {
     m = /^\/no (\d+)$/.exec(text);
     if (m) { await env.DB.prepare("UPDATE suggestions SET status='no' WHERE id=?").bind(Number(m[1])).run(); return say('Відхилено.'); }
   }
-  const sp = /^\/start (ref_\d{1,15}|duel_[a-f0-9]{12})$/.exec(text);
+  const sp = /^\/start (ref_\d{1,15}|duel_[a-f0-9]{12}|live_[a-f0-9]{12})$/.exec(text);
   await touch(env, msg.from, sp ? sp[1] : '', '');
   if (sp && sp[1].startsWith('duel_')) { const d = await env.DB.prepare('SELECT owner FROM duels WHERE id=?').bind(sp[1].slice(5)).first(); if (d && d.owner !== msg.from.id) await env.DB.batch(befriend(env, msg.from.id, d.owner, true)); }
   if (text === '/stop') { await env.DB.prepare('UPDATE users SET remind=0 WHERE id=?').bind(msg.from.id).run(); return say('Нагадування вимкнено.'); }
   const duel = sp && sp[1].startsWith('duel_');
+  if (sp && sp[1].startsWith('live_')) {
+    const r = await env.DB.prepare('SELECT owner FROM rooms WHERE id=?').bind(sp[1].slice(5)).first();
+    return say(r ? `${await nameOf(env, r.owner)} кличе на живу дуель: граєте одночасно.` : 'Кімнати вже немає.', { reply_markup: playKb(env.APP_URL + '?start=' + sp[1], 'Увійти в лобі') });
+  }
   if (sp) {
     const owner = duel ? (await env.DB.prepare('SELECT owner FROM duels WHERE id=?').bind(sp[1].slice(5)).first())?.owner : Number(sp[1].slice(4));
     if (owner === msg.from.id) return say('Це твоє власне запрошення. Перешли його другу.', { reply_markup: playKb(env.APP_URL + '?start=' + sp[1], 'Відкрити') });
