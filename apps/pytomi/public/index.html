@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Питомі слова</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Alumni+Sans:wght@800&family=Amatic+SC:wght@700&family=Caveat:wght@700&family=Comfortaa:wght@500;700&family=Commissioner:wght@500;700&family=Dela+Gothic+One&family=EB+Garamond:wght@500;700&family=Fira+Sans:wght@400;600&family=Golos+Text:wght@500;700&family=Inter:wght@400;600&family=Lobster&family=Manrope:wght@500;800&family=Marck+Script&family=Neucha&family=Nunito:wght@600;900&family=Old+Standard+TT:wght@400;700&family=PT+Serif:wght@400;700&family=Pangolin&family=Pixelify+Sans:wght@500;700&family=Playfair+Display:wght@900&family=Rubik:wght@500;700&family=Ruslan+Display&family=Unbounded:wght@700&family=Yeseva+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="themes.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100dvh;background-color:var(--bg);background-image:var(--tex);background-size:var(--size);background-repeat:var(--rep,repeat);color:var(--ink);font:500 16px/1.45 var(--body),system-ui,sans-serif}
+main{max-width:440px;margin:0 auto;padding:calc(18px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 20px calc(28px + var(--tg-safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
+h1,h2{font-family:var(--head),serif;text-align:center;line-height:1.2;overflow-wrap:anywhere}h1{font-size:clamp(30px,9vw,44px)}h2{font-size:24px}
+.card,button,input,.row{background:var(--card);color:var(--cink);border:var(--bd);border-radius:var(--r);box-shadow:var(--sh);clip-path:var(--clip,none)}
+.card{padding:22px 16px;text-align:center}
+button,input{font:inherit;min-height:52px;padding:12px 16px;width:100%}button{cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:-5px}
+button.main{background:var(--ac);color:var(--on);text-align:center;font-weight:700}
+button.ok{background:var(--ok);color:var(--okc)}button.no{background:var(--no);color:var(--noc)}button.ok::after{content:" ✓"}button.no::after{content:" ✕"}
+button:disabled{cursor:default}button:disabled:not(.ok,.no){opacity:.6}
+.row{display:flex;justify-content:space-between;gap:10px;padding:11px 14px}.me{outline:3px solid var(--ac);outline-offset:-5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two button{text-align:center}
+</style></head><body><main id="app" aria-live="polite"></main><script src="app.js"></script></body></html>

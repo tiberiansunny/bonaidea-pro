@@ -1,0 +1,17 @@
+# Питомі слова (@pytomislova_bot)
+
+Telegram Mini App: тест рівня, інтервальні повтори, страйки, дуелі, рейтинг друзів, пропозиції слів, 16 тем.
+
+- `public/` — гра; слова в `public/words.json` як `[слово, значення, приклад, рівень 1-3]`
+- `src/index.js` — воркер Cloudflare + D1 + бот
+- `tests/e2e.py` — наскрізний тест (wrangler dev + мок Bot API + Playwright)
+
+## Деплой (Cloudflare Workers Builds)
+Репо `bonaidea-pro`, Path `/apps/pytomi`.
+1. Workers & Pages → Create → Import repository `bonaidea-pro`. Build command порожньо, Deploy command `npx wrangler deploy`.
+2. Worker → Settings → Variables and Secrets → секрет `BOT_TOKEN`.
+3. Відкрити `https://slova.bonaidea.pro/health` (самоналаштування бота).
+4. @BotFather → Mini Apps → Main Mini App → `https://slova.bonaidea.pro`.
+
+## Нові слова
+Пропозиції приходять адміну в бот: `/add <id> значення | приклад | рівень` або `/no <id>`.

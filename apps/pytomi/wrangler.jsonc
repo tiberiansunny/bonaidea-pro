@@ -1,0 +1,12 @@
+{
+  "name": "pytomi-slova",
+  "main": "src/index.js",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "routes": [{ "pattern": "slova.bonaidea.pro", "custom_domain": true }],
+  "assets": { "directory": "public", "binding": "ASSETS" },
+  "d1_databases": [{ "binding": "DB", "database_name": "pytomi-slova" }],
+  "triggers": { "crons": ["0 15,16,17 * * *"] },
+  "vars": { "APP_URL": "https://slova.bonaidea.pro", "ADMIN_IDS": "373420450" }
+  // Секрет BOT_TOKEN — лише в дашборді Cloudflare.
+}

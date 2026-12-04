@@ -1,0 +1,63 @@
+import subprocess,json,time,hmac,hashlib,urllib.parse,urllib.request,threading,os,signal,tempfile
+from http.server import BaseHTTPRequestHandler,HTTPServer
+from playwright.sync_api import sync_playwright
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
+sent=[]
+class M(BaseHTTPRequestHandler):
+    def do_POST(s):
+        b=s.rfile.read(int(s.headers.get('content-length',0)));sent.append((s.path.split('/')[-1],json.loads(b or '{}')))
+        s.send_response(200);s.end_headers();s.wfile.write(b'{"ok":true,"result":{"username":"testbot"}}')
+    def log_message(*a):pass
+threading.Thread(target=HTTPServer(('127.0.0.1',8799),M).serve_forever,daemon=True).start()
+open('.dev.vars','w').write('BOT_TOKEN=123:test\nTG_API=http://127.0.0.1:8799\nAPP_URL=http://127.0.0.1:8798\nADMIN_IDS=1\n')
+w=subprocess.Popen(['npx','-y','wrangler@4','dev','--local','--port','8798','--persist-to',tempfile.mkdtemp()],stdout=open('/tmp/w.log','w'),stderr=subprocess.STDOUT,start_new_session=True)
+B='http://127.0.0.1:8798';K=hmac.new(b'WebAppData',b'123:test',hashlib.sha256).digest()
+def init(uid,sp=''):
+    d={'auth_date':str(int(time.time())),'user':json.dumps({'id':uid,'first_name':f'U{uid}'})}
+    if sp:d['start_param']=sp
+    d['hash']=hmac.new(K,'\n'.join(f'{a}={d[a]}' for a in sorted(d)).encode(),hashlib.sha256).hexdigest()
+    return urllib.parse.urlencode(d)
+def page(br,uid,sp='',errs=None):
+    g=br.new_page(viewport={'width':390,'height':844})
+    g.on('pageerror',lambda e:errs.append(str(e)))
+    js='window.Telegram={WebApp:{ready(){},expand(){},openTelegramLink(u){window.shared=u},isVersionAtLeast(){return false},initDataUnsafe:%s,initData:%s}}'%(json.dumps({'user':{'id':uid},'start_param':sp}),json.dumps(init(uid,sp)))
+    g.route('https://telegram.org/**',lambda r:r.fulfill(body=js,content_type='application/javascript'));g.goto(B);return g
+def rounds(g,n):
+    for i in range(n):g.locator('#app > div button').first.click();g.get_by_role('button',name='Далі',exact=True).click()
+def post(p,body,h={}):
+    try:return json.load(urllib.request.urlopen(urllib.request.Request(B+p,json.dumps(body).encode(),{'content-type':'application/json',**h})))
+    except urllib.error.HTTPError as e:return e.code
+try:
+    for _ in range(90):
+        try:urllib.request.urlopen(B+'/health');break
+        except Exception:time.sleep(2)
+    errs=[]
+    with sync_playwright() as p:
+        br=p.chromium.launch();a=page(br,1,errs=errs)
+        a.get_by_role('button',name='Почати тест').click();rounds(a,12)
+        a.locator('button.main').click();a.get_by_role('button',name='Дуель із другом').click();rounds(a,10)
+        a.get_by_role('button',name='Надіслати виклик другу').click();duel=urllib.parse.unquote(urllib.parse.unquote(a.evaluate('window.shared'))).split('startapp=')[1].split('&')[0]
+        a.wait_for_timeout(1500)
+        st=a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1'))");assert st['streak']==1 and len(st['srs'])==10,st
+        b=page(br,2,duel,errs);b.get_by_role('button',name='Прийняти виклик').click();rounds(b,10);b.wait_for_selector('text=U1')
+        print('duel:',b.inner_text('#app').replace('\n',' | '))
+        b.get_by_role('button',name='← На головну').click()
+        if b.get_by_role('button',name='Почати тест').count():b.get_by_role('button',name='Пропустити й обрати рівень').click();b.locator('button.main').click()
+        b.get_by_role('button',name='Результати друзів').click();b.wait_for_selector('text=U1');print('board:',b.inner_text('#app').replace('\n',' | '))
+        b.get_by_role('button',name='← На головну').click();b.get_by_role('button',name='Запропонувати слово').click();b.fill('input','крижма');b.get_by_role('button',name='Надіслати').click();b.wait_for_selector('text=в черзі')
+        n=[m for m in sent if 'Пропозиція' in m[1].get('text','')];assert n
+        sec=hashlib.sha256(b'pytomi-webhook:123:test').hexdigest()[:48]
+        up={'message':{'from':{'id':1},'chat':{'id':1,'type':'private'},'text':'/add 1 Полотно для хрещення | Дитину загорнули в крижмо. | 3'}}
+        assert post('/bot',up)==403
+        post('/bot',up,{'x-telegram-bot-api-secret-token':sec})
+        s=post('/api/session',{'initData':init(2)});assert s['words'][0][0]=='Крижма',s
+        assert post('/api/score',{'initData':init(1),'correct':50,'total':10})==400
+        assert post('/api/session',{'initData':'hash=0'})==401
+        a.reload();a.get_by_role('button',name='Налаштування').click();a.get_by_role('button',name='Тема оформлення').click()
+        names=a.locator('#app button').all_inner_texts()[:-1];assert len(names)==16
+        for i,nm in enumerate(names):
+            a.get_by_role('button',name=nm,exact=True).click();a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Грати').click();a.wait_for_timeout(700);a.screenshot(path=f'/tmp/th{i:02}.png')
+            a.reload();a.get_by_role('button',name='Налаштування').click();a.get_by_role('button',name='Тема оформлення').click()
+        assert not errs,errs;print('OK')
+finally:
+    os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')
