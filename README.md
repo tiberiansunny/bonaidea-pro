@@ -35,6 +35,7 @@ Rules for a new project:
 1. Own folder `apps/<name>/` with its own `wrangler.jsonc` (`.jsonc`, so wrangler never picks up the site config from the repo root).
 2. Own subdomain `<name>.bonaidea.pro`, own D1/KV, secrets only in the Cloudflare dashboard.
 3. Workers Builds: root directory = the app folder; build watch paths = `apps/<name>/*` only.
+   Configured now: site builds on everything except `apps/*` (build cache on); maister → `apps/maister/*`; pytomi-slova → `apps/pytomi/*`. Gyro is deployed outside this repo.
 4. Add a card to `src/data/lab.ts` → it appears on bonaidea.pro/lab.
 
 ## Mini-games
