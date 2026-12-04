@@ -1,0 +1,17 @@
+// bona-stats — private dashboard for all Bonaidea projects. Behind Cloudflare Access; fails closed without it.
+{
+  "name": "bona-stats",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "stats.bonaidea.pro", "custom_domain": true }],
+  // Analytics SQL: reads bona_events (Analytics Engine) and Web Analytics without an API token.
+  "analytics": { "binding": "SQL" },
+  "vars": {
+    // Cloudflare Access: team name (<team>.cloudflareaccess.com) and the application AUD tag. Empty → every request gets 403.
+    "ACCESS_TEAM": "",
+    "ACCESS_AUD": ""
+  },
+  "observability": { "enabled": true }
+}

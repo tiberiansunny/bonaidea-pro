@@ -27,6 +27,7 @@ Every project is a separate Cloudflare Worker on its own subdomain, with its own
 | Main site | `/` (src, public, worker) | `bonaidea-site` | bonaidea.pro, www.bonaidea.pro | KV `BRIEFS` | — |
 | Maister z nulia | `apps/maister/` | `bonaidea-pro` (Workers Builds project name; config says `maister`) | maister.bonaidea.pro | D1 `maister` | `BOT_TOKEN` |
 | Pytomi Slova | `apps/pytomi/` | `pytomi-slova` | slova.bonaidea.pro | D1 `pytomi-slova` | `BOT_TOKEN` |
+| Stats (private) | `apps/stats/` | `bona-stats` | stats.bonaidea.pro (Cloudflare Access only) | Analytics SQL: `bona_events` + Web Analytics | `ACCESS_TEAM`, `ACCESS_AUD` vars |
 | Gyro Games | other repo | `gyro-games` | gyro.bonaidea.pro | KV `GYRO_KV` | — |
 
 **Do not delete the `bonaidea-pro` worker** — it serves Maister.

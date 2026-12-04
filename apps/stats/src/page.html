@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bonaidea · Stats</title>
+<style>
+  :root { --bg:#0B0B0F; --s:#15151B; --r:#1E1E26; --ink:#F2F0EA; --mut:#A9A6B4; --hl:#2A2A33; --acc:#7C5CFF; --acc2:#A996FF; --ok:#3ECF8E;
+    --c1:#7C5CFF; --c2:#3ECF8E; --c3:#FFC21E; --c4:#4DA3FF; --c5:#FF6B8B; --c6:#A9A6B4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px clamp(14px, 4vw, 40px) 60px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font: 600 22px/1 'Space Grotesk', system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
+  h1 i { font-style: normal; color: var(--acc2); }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; letter-spacing: .04em; color: var(--mut); text-transform: lowercase; }
+  .seg { display: inline-flex; background: var(--s); border: 1px solid var(--hl); border-radius: 999px; padding: 3px; }
+  .seg button { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; color: var(--mut); font-size: 13px; }
+  .seg button.on { background: var(--r); color: var(--ink); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .kpi { background: var(--s); border: 1px solid var(--hl); border-radius: 14px; padding: 14px 16px; }
+  .kpi b { display: block; font: 600 28px/1.1 'Space Grotesk', system-ui; letter-spacing: -.02em; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; }
+  .card { background: var(--s); border: 1px solid var(--hl); border-radius: 16px; padding: 16px 18px; min-width: 0; }
+  .card h2 { font: 600 15px/1.2 'Space Grotesk', system-ui; margin: 0 0 12px; display: flex; justify-content: space-between; gap: 8px; }
+  .wide { grid-column: 1 / -1; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  td, th { padding: 7px 0; border-top: 1px solid var(--hl); text-align: left; vertical-align: top; }
+  th { color: var(--mut); font-weight: 400; font-family: 'JetBrains Mono', monospace; font-size: 11px; text-transform: lowercase; border-top: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; padding-left: 10px; white-space: nowrap; }
+  .bar { height: 6px; background: var(--r); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--acc); border-radius: 3px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+  .legend i { width: 9px; height: 9px; border-radius: 2px; }
+  svg text { fill: var(--mut); font: 10px 'JetBrains Mono', monospace; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--r); color: var(--acc2); font-size: 12px; margin-right: 6px; }
+  .empty { color: var(--mut); font-size: 13px; padding: 8px 0; }
+  .err { color: #FF6B8B; font-size: 12px; }
+  .app { margin-bottom: 14px; } .app:last-child { margin-bottom: 0; }
+  a { color: var(--acc2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Bonaidea <i>stats</i></h1><div class="mono" id="gen">завантаження…</div></div>
+    <div class="seg" id="seg"><button data-d="1">24 год</button><button data-d="7" class="on">7 днів</button><button data-d="30">30 днів</button><button data-d="90">90 днів</button></div>
+  </header>
+  <section class="kpis" id="kpis"></section>
+  <section class="grid">
+    <div class="card wide"><h2>Перегляди по днях <span class="mono">web analytics</span></h2><div id="chartViews"></div></div>
+    <div class="card wide"><h2>Активні користувачі застосунків по днях <span class="mono">bona_events</span></h2><div id="chartUsers"></div></div>
+    <div class="card"><h2>Сайти <span class="mono">перегляди</span></h2><div id="views"></div></div>
+    <div class="card"><h2>Застосунки <span class="mono">події · користувачі</span></h2><div id="apps"></div></div>
+    <div class="card wide"><h2>Події по проєктах</h2><div id="events"></div></div>
+    <div class="card"><h2>Звідки приходять <span class="mono">referrer</span></h2><div id="refs"></div></div>
+    <div class="card"><h2>Джерела запусків <span class="mono">start param</span></h2><div id="sources"></div></div>
+    <div class="card"><h2>Топ сторінок</h2><div id="pages"></div></div>
+    <div class="card"><h2>Пристрої · платформи · країни</h2><div id="mix"></div></div>
+  </section>
+  <p class="mono" style="margin-top:22px">перегляди — cloudflare web analytics (вибірка, наближено) · події — workers analytics engine, зберігаються 90 днів · <a href="https://dash.cloudflare.com/e7c89e913ed814da6f14207659876aec/web-analytics" target="_blank" rel="noopener">web analytics у cloudflare</a></p>
+</div>
+<script>
+const NAMES = { slova: 'Питомі слова', maister: 'Майстер з нуля', site: 'bonaidea.pro' };
+const EVN = { open: 'відкриття', round: 'раунди', bot_start: 'старт бота', bot_cmd: 'команди бота', bot_msg: 'повідомлення боту', bot_blocked: 'заблокували бота', donate: 'донати (⭐)', brief_sent: 'брифи', lesson_done: 'уроки пройдено', test_done: 'контрольні', review_done: 'повторення', sim_open: 'симуляції', onb_done: 'онбординг', invite: 'запрошення', js_error: 'помилки JS', duel_finish: 'дуелі', guest_duel: 'гостьові дуелі', suggest: 'пропозиції слів', level_up: 'нові рівні', achievement: 'досягнення', pro_view: 'перегляд Pro' };
+const COL = ['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' })[c]);
+const num = (n) => Math.round(Number(n) || 0).toLocaleString('uk-UA');
+const ok = (x) => Array.isArray(x) ? x : [];
+const errOf = (x) => x && !Array.isArray(x) && x.error ? `<div class="err">${esc(x.error)}</div>` : '';
+
+function rows(list, label, val = 'n', fmt = (r) => esc(r[label] || '—')) {
+  const L = ok(list); if (!L.length) return '<div class="empty">Ще немає даних</div>' + errOf(list);
+  const max = Math.max(...L.map((r) => +r[val] || 0), 1);
+  return '<table>' + L.map((r) => `<tr><td>${fmt(r)}<div class="bar"><i style="width:${(+r[val] || 0) / max * 100}%"></i></div></td><td class="n">${num(r[val])}</td></tr>`).join('') + '</table>';
+}
+function stacked(list, key, val, days) {
+  const L = ok(list); if (!L.length) return '<div class="empty">Ще немає даних</div>' + errOf(list);
+  const series = [...new Set(L.map((r) => r[key]))];
+  const end = new Date(); const ds = [];
+  for (let i = days - 1; i >= 0; i--) ds.push(new Date(end - i * 864e5).toISOString().slice(0, 10));
+  const by = {}; L.forEach((r) => { const d = String(r.d).slice(0, 10); (by[d] = by[d] || {})[r[key]] = +r[val] || 0; });
+  const tot = ds.map((d) => series.reduce((a, s) => a + ((by[d] || {})[s] || 0), 0));
+  const max = Math.max(...tot, 1), W = 1000, H = 180, bw = W / ds.length;
+  let g = '';
+  ds.forEach((d, i) => { let y = H; series.forEach((s, k) => { const v = (by[d] || {})[s] || 0; if (!v) return; const h = v / max * (H - 20); y -= h;
+    g += `<rect x="${i * bw + bw * .15}" y="${y}" width="${bw * .7}" height="${h}" rx="2" fill="${COL[k % COL.length]}"><title>${d} · ${esc(NAMES[s] || s)}: ${v}</title></rect>`; });
+    if (ds.length <= 31 && (ds.length <= 8 || i % Math.ceil(ds.length / 8) === 0)) g += `<text x="${i * bw + bw / 2}" y="${H + 14}" text-anchor="middle">${d.slice(5)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H + 18}" width="100%" preserveAspectRatio="none" style="height:200px">${g}</svg><div class="legend">${series.map((s, k) => `<span><i style="background:${COL[k % COL.length]}"></i>${esc(NAMES[s] || s)}</span>`).join('')}</div>`;
+}
+
+async function load(days) {
+  $('gen').textContent = 'завантаження…';
+  let d; try { d = await (await fetch('/api/summary?days=' + days, { credentials: 'same-origin' })).json(); } catch (e) { $('gen').textContent = 'помилка завантаження'; return; }
+  const views = ok(d.views).reduce((a, r) => a + (+r.n || 0), 0);
+  const apps = ok(d.apps), users = apps.reduce((a, r) => a + (+r.users || 0), 0);
+  const ev = ok(d.appEvents), sumEv = (name) => ev.filter((r) => r.ev === name).reduce((a, r) => a + (+r.n || 0), 0);
+  $('kpis').innerHTML = [
+    ['перегляди сайтів', views], ['активні користувачі', users], ['відкриття застосунків', sumEv('open')],
+    ['старти ботів', sumEv('bot_start')], ['уроки / раунди', sumEv('lesson_done') + sumEv('round')], ['брифи з сайту', sumEv('brief_sent')],
+  ].map(([k, v]) => `<div class="kpi"><span class="mono">${k}</span><b>${num(v)}</b></div>`).join('');
+  $('chartViews').innerHTML = stacked(d.viewsDay, 'host', 'n', days === 1 ? 2 : days);
+  $('chartUsers').innerHTML = stacked(d.appDay, 'app', 'users', days === 1 ? 2 : days);
+  $('views').innerHTML = rows(d.views, 'host');
+  $('apps').innerHTML = !apps.length ? '<div class="empty">Ще немає даних — події з’являться після перших відкриттів</div>' + errOf(d.apps)
+    : '<table><tr><th>проєкт</th><th class="n">події</th><th class="n">користувачі</th></tr>' + apps.map((r) => `<tr><td>${esc(NAMES[r.app] || r.app)}</td><td class="n">${num(r.n)}</td><td class="n">${num(r.users)}</td></tr>`).join('') + '</table>';
+  const byApp = {}; ev.forEach((r) => (byApp[r.app] = byApp[r.app] || []).push(r));
+  $('events').innerHTML = !ev.length ? '<div class="empty">Ще немає подій</div>' + errOf(d.appEvents) : Object.entries(byApp).map(([a, L]) =>
+    `<div class="app"><span class="tag">${esc(NAMES[a] || a)}</span><table><tr><th>подія</th><th class="n">разів</th><th class="n">користувачів</th></tr>${L.map((r) => `<tr><td>${esc(EVN[r.ev] || r.ev)}</td><td class="n">${num(r.n)}</td><td class="n">${num(r.users)}</td></tr>`).join('')}</table></div>`).join('');
+  $('refs').innerHTML = rows(d.refs, 'k', 'n', (r) => esc(r.k || 'прямий захід'));
+  $('sources').innerHTML = rows(d.sources, 'k', 'n', (r) => `${esc(NAMES[r.app] || r.app)} · ${esc(r.k || 'прямий')}`);
+  $('pages').innerHTML = rows(d.pages, 'path', 'n', (r) => `${esc(r.host.replace('.bonaidea.pro', '').replace('www', 'site'))} ${esc(r.path)}`);
+  $('mix').innerHTML = rows(d.devices, 'k', 'n', (r) => '📱 ' + esc(r.k || '—')) + rows(d.platforms, 'k', 'n', (r) => '⚙ ' + esc(r.k || '—')) + rows(d.countries, 'k', 'n', (r) => '🌍 ' + esc(r.k || '—'));
+  $('gen').textContent = 'оновлено ' + new Date(d.generated).toLocaleString('uk-UA');
+}
+$('seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; [...$('seg').children].forEach((x) => x.classList.toggle('on', x === b)); load(+b.dataset.d); });
+load(7);
+</script>
+</body>
+</html>
