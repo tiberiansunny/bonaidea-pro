@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -256,6 +256,13 @@ async function api(path, req, env, bot) {
     const top = (await db('SELECT t.user_id, t.correct, t.ms, u.name, u.anon, u.hidden FROM tour t JOIN users u ON u.id=t.user_id WHERE t.week=?1 AND t.done=1 AND (u.hidden IS NOT 1 OR u.id=?2) ORDER BY t.correct DESC, t.ms LIMIT 30', w, id).all()).results;
     return json({ ok: true, week: w, played: !!await db('SELECT 1 FROM tour WHERE week=? AND user_id=?', w, id).first(), top: top.map(r => ({ name: r.anon ? 'Анонім' : r.name, correct: r.correct, ms: r.ms, me: r.user_id === id })), teams: await teamRows(env) });
   }
+  if (path === 'duel/versus') {
+    const rows = (await db(`SELECT o.user_id AS other, u.name, u.anon, u.hidden, m.correct AS mc, m.ms AS mm, o.correct AS oc, o.ms AS om, d.id FROM results m JOIN results o ON o.duel=m.duel AND o.user_id<>m.user_id JOIN duels d ON d.id=m.duel JOIN users u ON u.id=o.user_id
+      WHERE m.user_id=?1 AND o.user_id NOT IN (SELECT b FROM blocks WHERE a=?1) AND o.user_id NOT IN (SELECT a FROM blocks WHERE b=?1) ORDER BY d.created DESC LIMIT 500`, id).all()).results;
+    const by = new Map();
+    for (const r of rows) { const x = by.get(r.other) || { name: shown(r), win: 0, loss: 0, draw: 0, last: r.id }; const k = r.mc - r.oc || r.om - r.mm; x[k > 0 ? 'win' : k < 0 ? 'loss' : 'draw']++; by.set(r.other, x); }
+    return json({ ok: true, list: [...by.values()].slice(0, 50) });
+  }
   if (path === 'duel/mine') return json({ ok: true, duels: (await db('SELECT d.id, d.mode, d.created, d.owner=?1 AS mine, (SELECT CASE WHEN anon=1 OR hidden=1 THEN \'Анонім\' ELSE name END FROM users WHERE id=d.owner) AS who, (SELECT COUNT(*) FROM results WHERE duel=d.id)+(SELECT COUNT(*) FROM guests WHERE duel=d.id) AS n FROM duels d WHERE d.owner=?1 OR d.id IN (SELECT duel FROM results WHERE user_id=?1) ORDER BY d.created DESC LIMIT 15', id).all()).results });
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {
@@ -263,6 +270,11 @@ async function api(path, req, env, bot) {
     const c = await db('SELECT COUNT(*) AS n FROM duels WHERE owner=? AND created>?', id, now - 864e5).first(); if (c.n >= 30) return bad('limit', 429);
     const d = hex(crypto.getRandomValues(new Uint8Array(6)));
     await env.DB.batch([db('INSERT INTO duels(id, owner, words, created, mode) VALUES(?, ?, ?, ?, ?)', d, id, JSON.stringify(b.words), now, MODES.includes(b.mode) ? b.mode : 'classic'), result(d)]);
+    if (typeof b.rematch === 'string' && b.rematch) {
+      const r = await db(`SELECT x.user_id FROM results x WHERE x.duel=?1 AND x.user_id<>?2 AND EXISTS (SELECT 1 FROM results WHERE duel=?1 AND user_id=?2)
+        AND x.user_id NOT IN (SELECT b FROM blocks WHERE a=?2) AND x.user_id NOT IN (SELECT a FROM blocks WHERE b=?2) LIMIT 1`, b.rematch, id).first();
+      if (r) await tg(env, 'sendMessage', { chat_id: r.user_id, text: `${await nameOf(env, id)} кличе на реванш.`, reply_markup: playKb(env.APP_URL + '?start=duel_' + d, 'Прийняти') });
+    }
     return json({ ok: true, id: d, bot });
   }
   if (path === 'duel/get' || path === 'duel/finish') {
