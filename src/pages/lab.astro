@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
-import { lab } from '../data/lab';
+import { lab, LANGS } from '../data/lab';
+const langTitle = (l: string[]) => l.length > 1 ? 'Multilingual: ' + l.map((x) => LANGS[x as keyof typeof LANGS].name).join(', ') : LANGS[l[0] as keyof typeof LANGS].name + ' only';
 ---
 <Base title="Lab — Bonaidea" description="Games, Telegram Mini Apps and automation experiments built with code and AI. Each runs independently on its own subdomain.">
   <section class="page" data-hero>
@@ -13,7 +14,11 @@ import { lab } from '../data/lab';
           <article class="card" data-reveal="up">
             <div class="top mono">
               <span class:list={['st', it.status]}>{it.status}</span>
-              {it.lang && <span>{it.lang}</span>}
+              <span class="lang" title={langTitle(it.langs)} aria-label={langTitle(it.langs)}>
+                {it.langs.map((l, i) => (
+                  <>{i > 0 && <i class="sep" aria-hidden="true">·</i>}<b class:list={['flag', l]} aria-hidden="true"></b>{LANGS[l].code}</>
+                ))}
+              </span>
             </div>
             <h2 class="h3">{it.t}</h2>
             <p class="muted">{it.d}</p>
@@ -40,6 +45,11 @@ import { lab } from '../data/lab';
   .st { padding: 4px 10px; border-radius: var(--r-pill); background: var(--raised); }
   .st.live { color: #3ECF8E; }
   .st.beta { color: var(--accent-text); }
+  .lang { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline); color: var(--ink); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+  .flag { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .flag.uk { background: linear-gradient(#0057B7 50%, #FFD500 50%); }
+  .flag.en { background: var(--ink-muted); }
+  .sep { font-style: normal; color: var(--ink-muted); }
   .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
   .tags li { padding: 4px 10px; border: 1px solid var(--hairline); border-radius: var(--r-pill); }
   .links { display: flex; gap: 12px; margin-top: auto; padding-top: 8px; }

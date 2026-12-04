@@ -1,6 +1,14 @@
 // Lab: side projects and experiments. Each one runs as its own Cloudflare Worker
 // on its own subdomain, so nothing here can take the main site down.
 // To add a project: append an item. Keep `d` to one sentence.
+export type Lang = 'uk' | 'en';
+
+// Badge labels and full names for the language chips on /lab.
+export const LANGS: Record<Lang, { code: string; name: string }> = {
+  uk: { code: 'UA', name: 'Ukrainian' },
+  en: { code: 'EN', name: 'English' },
+};
+
 export interface LabItem {
   t: string;          // name
   d: string;          // one-line description
@@ -8,7 +16,7 @@ export interface LabItem {
   tg?: string;        // Telegram bot username, without @
   tags: string[];     // stack / skills shown
   status: 'live' | 'beta' | 'soon';
-  lang?: string;      // UI language, if not English
+  langs: Lang[];      // UI languages; one item = single-language app
 }
 
 export const lab: LabItem[] = [
@@ -19,7 +27,7 @@ export const lab: LabItem[] = [
     tg: 'pytomislova_bot',
     tags: ['Telegram Mini App', 'Cloudflare Workers + D1', 'Bot automation'],
     status: 'live',
-    lang: 'UA',
+    langs: ['uk'],
   },
   {
     t: 'Maister z nulia: Electrics',
@@ -28,6 +36,6 @@ export const lab: LabItem[] = [
     tg: 'maister_z_nulia_bot',
     tags: ['Telegram Mini App', 'Simulations', 'Analytics'],
     status: 'beta',
-    lang: 'UA',
+    langs: ['uk'],
   },
 ];
