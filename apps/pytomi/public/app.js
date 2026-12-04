@@ -157,6 +157,7 @@ function about(){const block=(h,...l)=>card(el('b',h),...l.map(t=>el('p',t)));
   block('Можливості','Тест рівня, щоденні кола, повторення з інтервалами, страйки й нагадування.','Дуелі та рейтинг друзів, статуси, діалектні режими.','Статистика по кожному слову, швидкість відповіді (прихований лічильник), порівняння з друзями.','Пропозиції слів, тікети покращень, 16 оформлень.'),
   block('Технології','Telegram Mini App і Bot API, чистий JavaScript, HTML, CSS.','Cloudflare Workers і база D1.'),
   block('Дані','Зберігаються імʼя з Telegram, прогрес, статистика відповідей і твої тікети. Анонімний режим ховає імʼя від інших.'),
+  block('Джерела','Нові слова звірені з реєстром граматичного словника mphdict, ліцензія ODbL 1.0. Тлумачення й приклади власні.'),
   block('Автор','Денис Чернобаєв · Bona Idea'),
   btn('bonaidea.pro',()=>T&&T.openLink?T.openLink('https://bonaidea.pro'):window.open('https://bonaidea.pro','_blank')),btn('Підтримати ⭐',donate,'main'),back())}
 function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30;i.setAttribute('aria-label','Нове слово');const msg=el('p','Напиши лише слово. Опис додамо після перевірки.');

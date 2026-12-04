@@ -25,3 +25,6 @@ Telegram Mini App: тест рівня, інтервальні повтори, �
 
 ## Про гру і донати
 Меню «Про гру»: автор, можливості, технології, дані. Донат — Telegram Stars (25/50/100/250). Адмін: /refund id. Команди користувача: /paysupport, /terms.
+
+## Джерела
+Нові слова звірені з реєстром mph_ua.db (https://github.com/LinguisticAndInformationSystems/mphdict, ODbL 1.0). Тлумачення й приклади власні.
