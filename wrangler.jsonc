@@ -14,8 +14,8 @@
   // Backup copy of every brief + rate-limit counters.
   "kv_namespaces": [{ "binding": "BRIEFS", "id": "64f77f0fe53b4a24ae3fbd45fd0da871" }],
   // Central analytics: shared event log for all projects (see src/track.js). Free plan: 100k points/day.
-  // Turn on after Analytics Engine is enabled in the account (dash → Workers → Analytics Engine):
-  // "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "bona_events" }],
+  // Central analytics: shared event log for all projects (see src/track.js). Free plan: 100k points/day.
+  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "bona_events" }],
   "observability": { "enabled": true },
   "routes": [
     { "pattern": "www.bonaidea.pro", "custom_domain": true },
