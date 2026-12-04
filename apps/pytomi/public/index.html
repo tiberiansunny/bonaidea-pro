@@ -18,7 +18,7 @@ button.ok{background:var(--ok);color:var(--okc)}button.no{background:var(--no);c
 button:disabled{cursor:default}button:disabled:not(.ok,.no){opacity:.6}
 .row{display:flex;justify-content:space-between;gap:10px;padding:11px 14px}.me{outline:3px solid var(--ac);outline-offset:-5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two button{text-align:center}
-#bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;max-width:440px;margin:0 auto;padding:calc(6px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 20px 4px;background:var(--bg)}
+#bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;max-width:440px;margin:0 auto;padding:calc(6px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 20px 4px;background-color:var(--bg);background-image:var(--tex);background-size:var(--size);background-repeat:var(--rep,repeat)}
 #bar[hidden]{display:none}#bar button{width:auto;min-height:44px;border-bottom:0!important;margin:0!important}
 #bar:not([hidden])+main{padding-top:8px}
 /* Рух: лише translate/scale/opacity, щоб не чіпати теми */
