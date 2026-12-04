@@ -132,6 +132,28 @@ try:
         l2.wait_for_selector('text=Жива дуель · 1',timeout=15000);l1.wait_for_selector('text=Жива дуель · 1',timeout=15000)
         rounds(l1,10);rounds(l2,10);l1.wait_for_selector('text=Переміг',timeout=15000);l2.wait_for_selector('text=Переміг',timeout=15000);l1.screenshot(path='/tmp/live.png')
         assert post('/api/live/state',{'initData':init(5),'id':rid[5:]})==404
+        a.reload();a.wait_for_selector('text=Разом');a.get_by_role('button',name='Слово дня').click();a.wait_for_selector('text=Помилка в слові')
+        def games():a.get_by_role('button',name='☰ Меню').click();a.get_by_role('button',name='Режими').click();a.get_by_role('button',name='Ігри зі словами').click()
+        games();a.screenshot(path='/tmp/games.png')
+        for nm,n in (('Наголос',10),('Зайве слово',10),('Заміни запозичення',10),('Спільний корінь',8)):
+            games();a.get_by_role('button',name=nm).click()
+            for i in range(n):
+                if i==0:a.screenshot(path=f'/tmp/g_{nm[:3]}.png')
+                a.locator('#app > div button').first.click();a.get_by_role('button',name='Далі',exact=True).click()
+            a.wait_for_selector('text=Ще раз')
+        games();a.get_by_role('button',name='Склади слово').click()
+        for ch in a.evaluate("W.find(w=>w[1]===document.querySelector('#app .card p').textContent)[0].toLowerCase()"):a.locator('.tiles button:enabled',has_text=ch).first.click()
+        a.wait_for_selector('text=Правильно');a.screenshot(path='/tmp/g_build.png');a.get_by_role('button',name='Далі',exact=True).click()
+        for i in range(7):a.get_by_role('button',name='Здаюся').click();a.get_by_role('button',name='Далі',exact=True).click()
+        a.wait_for_selector('text=1 з 8')
+        games();a.get_by_role('button',name='Три життя').click()
+        for i in range(80):
+            if a.get_by_role('button',name='Ще раз').count():break
+            a.locator('#app > div button').first.click();a.get_by_role('button',name='Далі',exact=True).click()
+        a.wait_for_selector('text=Ще раз')
+        a.evaluate("S.srs['Криниця']={b:3,due:999999}");games();a.get_by_role('button',name='Скриня слів').click();a.screenshot(path='/tmp/chest.png');a.get_by_role('button',name='Природа').click();a.wait_for_selector('text=Зібрано 1');a.get_by_role('button',name='Тренувати цю тему').click();rounds(a,10)
+        a.get_by_role('button',name='☰ Меню').click();a.get_by_role('button',name='Слово дня').click();a.get_by_role('button',name='Помилка в слові').click();a.wait_for_timeout(1000);print('report:',a.inner_text('#app').replace('\n',' | '))
+        n=len(sent);cmd_=post('/bot',{'message':{'from':{'id':2},'chat':{'id':2,'type':'private'},'text':'/word'}},{'x-telegram-bot-api-secret-token':sec});assert any('Слово дня' in m[1].get('text','') for m in sent[n:])
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

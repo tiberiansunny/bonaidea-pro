@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -362,6 +362,7 @@ async function botUpdate(env, up) {
   const sp = /^\/start (ref_\d{1,15}|duel_[a-f0-9]{12}|live_[a-f0-9]{12})$/.exec(text);
   await touch(env, msg.from, sp ? sp[1] : '', '');
   if (sp && sp[1].startsWith('duel_')) { const d = await env.DB.prepare('SELECT owner FROM duels WHERE id=?').bind(sp[1].slice(5)).first(); if (d && d.owner !== msg.from.id) await env.DB.batch(befriend(env, msg.from.id, d.owner, true)); }
+  if (text === '/word') return say(await wordOfDay(env) || 'Спробуй пізніше.', { reply_markup: playKb(env.APP_URL) });
   if (text === '/stop') { await env.DB.prepare('UPDATE users SET remind=0 WHERE id=?').bind(msg.from.id).run(); return say('Нагадування вимкнено.'); }
   const duel = sp && sp[1].startsWith('duel_');
   if (sp && sp[1].startsWith('live_')) {
@@ -376,11 +377,17 @@ async function botUpdate(env, up) {
   }
   return say(duel ? 'Тебе викликають на дуель: ті самі слова, порівняємо результат.' : 'Питомі українські слова: тест рівня, щоденні кола, дуелі з друзями.', { reply_markup: playKb(env.APP_URL + (sp ? '?start=' + sp[1] : ''), duel ? 'Прийняти виклик' : 'Грати') });
 }
+// Слово дня — те саме, що на головному екрані гри.
+async function wordOfDay(env) {
+  try { const W = await (await env.ASSETS.fetch(new URL('/words.json', env.APP_URL))).json(), w = W[(Math.floor(Date.parse(kyivDay()) / 864e5) * 7919) % W.length]; return `Слово дня: ${w[0]} — ${w[1]}.\n${w[2]}`; }
+  catch (e) { return ''; }
+}
 export async function reminders(env) {
   const today = kyivDay();
   const rows = (await env.DB.prepare('SELECT id, streak, last_day FROM users WHERE remind=1 AND (last_day IS NULL OR last_day<>?1) AND (reminded IS NULL OR reminded<>?1) LIMIT 20').bind(today).all()).results;
+  const word = rows.length ? await wordOfDay(env) : '';
   for (const r of rows) {
-    const d = await tg(env, 'sendMessage', { chat_id: r.id, text: (r.last_day === kyivDay(Date.now() - 864e5) ? `Страйк ${r.streak} дн. чекає на сьогоднішнє коло.` : 'Час на коло питомих слів.') + '\nВимкнути: /stop', reply_markup: playKb(env.APP_URL) });
+    const d = await tg(env, 'sendMessage', { chat_id: r.id, text: (r.last_day === kyivDay(Date.now() - 864e5) ? `Страйк ${r.streak} дн. чекає на сьогоднішнє коло.` : 'Час на коло питомих слів.') + (word ? '\n\n' + word : '') + '\n\nВимкнути: /stop', reply_markup: playKb(env.APP_URL) });
     await env.DB.prepare('UPDATE users SET reminded=?, remind=? WHERE id=?').bind(today, d.error_code === 403 ? 0 : 1, r.id).run();
   }
 }
