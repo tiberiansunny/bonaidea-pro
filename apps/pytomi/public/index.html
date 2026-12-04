@@ -18,4 +18,35 @@ button.ok{background:var(--ok);color:var(--okc)}button.no{background:var(--no);c
 button:disabled{cursor:default}button:disabled:not(.ok,.no){opacity:.6}
 .row{display:flex;justify-content:space-between;gap:10px;padding:11px 14px}.me{outline:3px solid var(--ac);outline-offset:-5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two button{text-align:center}
+/* Рух: лише translate/scale/opacity, щоб не чіпати теми */
+button{transition:scale .12s ease,background-color .25s,color .25s,opacity .25s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:active:not(:disabled){scale:.97}
+body{transition:background-color .35s,color .35s}.card,input,.row{transition:background-color .35s,color .35s}
+#app>*,#app>div>*{animation:in .32s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0)*40ms)}
+#app>div{animation:none}
+#app button.ok{animation:pop .4s ease}#app button.no{animation:shake .38s ease}
+/* Лінійний вигляд: списки з тонкими лініями замість коробок. Заливка лишається для головної дії та відповідей. */
+.card,.row,input,button:not(.main,.ok,.no){background:transparent;color:var(--ink);border:0;border-radius:0;box-shadow:none;clip-path:none;--line:color-mix(in srgb,currentColor 34%,transparent)}
+.row,input,button:not(.main,.ok,.no){border-bottom:1px solid var(--line)}
+.card{padding:14px 4px}.row,button:not(.main,.ok,.no){padding-left:4px;padding-right:4px}
+button+button:not(.main),button+.row,.row+button,.row+.row,#app>div>button{margin-top:-8px}
+#app>div>button:first-child{margin-top:0}
+.me{outline:0;box-shadow:inset 3px 0 0 var(--ac);padding-left:12px}
+button.main{border-radius:999px;box-shadow:none;clip-path:none;margin-block:6px}
+button.ok,button.no{box-shadow:none;clip-path:none}
+.two button:not(.main){text-align:center}
+/* Іконки: малюються при появі, рухаються при натисканні; «грати» і вогник — постійно, ледь помітно */
+.ic{width:22px;height:22px;vertical-align:-5px;margin-right:10px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.ic path{stroke-dasharray:1;animation:draw .8s ease backwards;animation-delay:calc(var(--i,0)*40ms + .1s)}
+button:active .ic{animation:wiggle .45s ease}
+.ic-play{animation:nudge 2.4s ease-in-out infinite}
+.ic-fire{animation:flame 1.8s ease-in-out infinite;transform-origin:50% 100%}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes wiggle{30%{rotate:-14deg}60%{rotate:10deg}}
+@keyframes nudge{70%,100%{translate:0}80%{translate:4px 0}90%{translate:-1px 0}}
+@keyframes flame{50%{scale:1.08 1.16;rotate:3deg}}
+@keyframes in{from{opacity:0;translate:0 12px}}
+@keyframes pop{40%{scale:1.035}}
+@keyframes shake{20%{translate:-7px 0}40%{translate:6px 0}60%{translate:-4px 0}80%{translate:2px 0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main id="app" aria-live="polite"></main><script src="app.js"></script></body></html>

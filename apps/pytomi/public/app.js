@@ -18,15 +18,23 @@ function save(){if(W.length)S.sum=summary();S.updated=Date.now();try{localStorag
 function el(tag,text,cls,on){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(on)e.onclick=on;return e}
 const btn=(t,on,cls)=>{const b=el('button',t,cls,on);b.type='button';return b};
 const row=(a,b,me)=>{const r=el('div',null,'row'+(me?' me':''));r.append(el('span',a),el('b',b));return r};
-function screen(...n){document.getElementById('app').replaceChildren(...n.filter(Boolean));scrollTo(0,0)}
+// Каскадна поява: номер елемента задає затримку (не більше 8 кроків).
+function screen(...n){const list=n.filter(Boolean);let i=0;for(const e of list){const inner=e.tagName==='DIV'&&!e.className?[...e.children]:null;if(inner)for(const c of inner)c.style.setProperty('--i',Math.min(i++,8));else e.style.setProperty('--i',Math.min(i++,8))}
+ document.getElementById('app').replaceChildren(...list);scrollTo(0,0)}
 const back=()=>btn('← На головну',home);
 function card(...n){const c=el('div',null,'card');c.append(...n);return c}
 
+// Власні лінійні іконки; колір береться з теми.
+const ICONS={play:'M8 5l11 7-11 7z',duel:'M4 8h13l-4-4M20 16H7l4 4',map:'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8v4',chart:'M5 20v-7M12 20V5M19 20v-11',star:'M12 3l2.7 5.8 6.3.8-4.600 4.300 1.2 6.100L12 17l-5.600 3 1.2-6.100L3 9.600l6.300-.8z',
+ friends:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM3 20c0-8 12-8 12 0M17 5a3 3 0 010 6M18 14c2 1 3 3 3 6',plus:'M12 5v14M5 12h14',idea:'M9 18h6M10 21h4M12 3a6 6 0 00-3 11v1h6v-1a6 6 0 00-3-11z',settings:'M4 7h16M4 17h16M9 4v6M15 14v6',info:'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.500v.1',fire:'M12 3c1 4 6 6 6 11a6 6 0 01-12 0c0-3 2-4 3-6 0 2 1 3 2 3 2-2 1-5 1-8z'};
+function icon(name){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','ic ic-'+name);s.setAttribute('aria-hidden','true');p.setAttribute('d',ICONS[name]);p.setAttribute('pathLength','1');s.append(p);return s}
+const deco=(e,name)=>{(e.tagName==='BUTTON'?e:e.firstChild).prepend(icon(name));return e};
+const nav=(name,t,on,cls)=>deco(btn(t,on,cls),name);
 function home(){
  if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Спершу короткий тест: 12 запитань. Складність підлаштовується під твої відповіді.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
- screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),row('Страйк',(alive?S.streak:0)+' дн.'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
-  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Покращити гру',tickets),btn('Налаштування',settings),btn('Про гру',about))}
+ screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),deco(row('Страйк',(alive?S.streak:0)+' дн.'),'fire'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
+  nav('play',due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),nav('duel','Дуель із другом',()=>play({duel:true})),nav('map','Діалекти',dialects),nav('chart','Моя статистика',stats),nav('star','Статуси',statuses),nav('friends','Результати друзів',()=>board('week')),nav('plus','Запропонувати слово',suggest),nav('idea','Покращити гру',tickets),nav('settings','Налаштування',settings),nav('info','Про гру',about))}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
 // Прихований таймер: час на відповідь без урахування згорнутого застосунку, не більше 60 с.
@@ -46,7 +54,7 @@ function ask(w,label,done){const stop=stopwatch();
  let pool=W.filter(x=>x!==w&&adj(x)===adj(w));
  const opts=mix([w,...mix(pool).slice(0,3)]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
  for(const o of opts){const b=btn(o[1],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';
-   const next=done(ok,ms);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2])),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest'})});list.append(b)}
+   const next=done(ok,ms);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2])),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});list.append(b)}
  screen(el('p',label),card(el('p','Що означає слово?'),el('h1',w[0])),list,after)}
 
 function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();
@@ -134,7 +142,7 @@ function dialRound(only){const gs=only?[only]:groups(),per=only?10:4;
   const stop=stopwatch(),box=el('div'),after=el('div');box.style.cssText=after.style.cssText='display:grid;gap:10px';
   for(const o of opts){const b=btn(rev?o[0]:o[1],()=>{const ms=stop(),ok=o===w;record('d:'+w[0],ok,ms);[...box.children].forEach((x,k)=>{x.disabled=true;if(opts[k]===w)x.className='ok'});if(!ok)b.className='no';
     const t=S.dial[w[3]]||[0,0];S.dial[w[3]]=[t[0]+(ok?1:0),t[1]+1];retitle();const n=now[w[3]]||[0,0];now[w[3]]=[n[0]+(ok?1:0),n[1]+1];if(ok)c++;save();
-    after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',`${w[3]} говірки`)),btn('Далі',()=>++i<list.length?step():end(),'main'));after.lastChild.scrollIntoView({block:'nearest'})});box.append(b)}
+    after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',`${w[3]} говірки`)),btn('Далі',()=>++i<list.length?step():end(),'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});box.append(b)}
   screen(el('p',`Діалекти · ${i+1} з ${list.length}`),card(el('p',rev?'Яким діалектним словом це назвуть?':`Що означає слово? (${w[3].toLowerCase()})`),el('h1',rev?w[2]:w[0])),box,after,back())})();
  function end(){screen(el('h1',`${c} з ${list.length}`),...Object.entries(now).map(([g,[r,n]])=>row(g,`${r}/${n}`)),btn('Уся статистика',dialects,'main'),back())}}
 const TYPES={word:'Помилка в слові',long:'Кола задовгі',short:'Кола закороткі',hard:'Заскладно',easy:'Залегко',bug:'Щось не працює',idea:'Ідея'},STATUS={open:'відкритий',done:'виконано',later:'відкладено',rejected:'відхилено'};
