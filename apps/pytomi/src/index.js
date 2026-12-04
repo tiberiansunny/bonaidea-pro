@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
