@@ -50,13 +50,13 @@ function morph(svg,name){const p=svg.firstChild,list=MORPHS[name],a=points(ICONS
 const deco=(e,name)=>{(e.tagName==='BUTTON'?e:e.firstChild).prepend(icon(name));return e};
 const nav=(name,t,on,cls)=>deco(btn(t,on,cls),name);
 function home(){
- if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Вчи рідні слова по 10 за раз.'),el('p','Грай із друзями й дізнайся, які говірки знаєш.'),el('p','Спершу тест: 12 запитань.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
+ if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Вчи рідні слова по 10 за раз.'),el('p','Грай із друзями й дізнайся, які говірки знаєш.'),el('p','Спершу тест: 12 запитань.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати складність',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
- screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),deco(row('Страйк',(alive?S.streak:0)+' дн.'),'fire'),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
+ screen(el('h1','Питомі слова'),levelRow(),S.title&&row('Статус',S.title),deco(row('Страйк',(alive?S.streak:0)+' дн.'),'fire'),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
   nav('play',due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),nav('idea',`Слово дня: ${wod()[0]}`,()=>wordday()),nav('map','Режими',modes),nav('duel','Разом',together),nav('chart','Прогрес',progress),nav('settings','Ще',more))}
 function modes(){screen(el('h2','Режими'),nav('star','Ігри зі словами',()=>games(),'main'),nav('map','Діалекти',dialects),nav('plus','Встав слово',()=>play({mode:'fill'})),nav('play','Бліц на час',()=>play({mode:'blitz'})),nav('star','Прикметники',()=>play({mode:'adj'})),back())}
 function together(){screen(el('h2','Разом'),nav('duel','Дуель із другом',()=>lobby()),nav('play','Жива дуель',()=>live()),nav('star','Турнір тижня',()=>tournament()),nav('friends','Результати друзів',()=>board('week')),nav('chart','Я проти друзів',()=>versus()),nav('plus','Друзі',()=>friends()),back())}
-function progress(){screen(el('h2','Прогрес'),row('Рівень',LEVELS[S.level]),row('Очки',S.points),nav('chart','Моя статистика',stats),nav('star','Статуси',statuses),nav('fire','Досягнення',awards),back())}
+function progress(){screen(el('h2','Прогрес'),levelRow(),row('Складність слів',LEVELS[S.level]),row('Очки',S.points),nav('chart','Моя статистика',stats),nav('star','Статуси',statuses),nav('fire','Досягнення',awards),back())}
 function more(){screen(el('h2','Ще'),nav('plus','Запропонувати слово',suggest),nav('idea','Покращити гру',tickets),nav('settings','Налаштування',settings),nav('info','Про гру',about),back())}
 const AWARDS=[['Перший крок','Зіграти перше коло',()=>S.lit[1],10],['Три дні поспіль','Страйк 3 дні',()=>S.best,3],['Тиждень','Страйк 7 днів',()=>S.best,7],['Місяць','Страйк 30 днів',()=>S.best,30],
  ['Знавець','Вивчити 50 слів',()=>Object.values(S.srs).filter(x=>x.b>=3).length,50],['Скарбник','Вивчити 200 слів',()=>Object.values(S.srs).filter(x=>x.b>=3).length,200],
@@ -106,7 +106,7 @@ function blank(w){const stem=w[0].toLowerCase().slice(0,Math.max(3,w[0].length-3
 function askFill(w,label,done){const stop=stopwatch(),{list:wrong,trap}=distract(w,W),opts=mix([w,...wrong]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
  for(const o of opts){const b=btn(o[0],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';const next=done(ok,ms);after.append(card(el('b',`${stressed(w[0])} — ${w[1]}`),el('p',w[2]),origin(w[0]),!ok&&o===trap?el('p',`Пастка: це співзвучне слово «${trap[0]}».`):''),say(w[0])||'',report(w[0]),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest',behavior:'smooth'})});list.append(b)}
  screen(el('p',label),card(el('p','Яке слово пропущено? Форма в реченні може відрізнятися.'),el('h2',blank(w))),list,after)}
-function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
+function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери складність':`Тест: ${score} з 12`),card(el('p',score==null?'Складність можна змінити будь-коли.':`Пропоную складність «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
 // Прихований таймер: час на відповідь без урахування згорнутого застосунку, не більше 60 с.
 function stopwatch(){let sum=0,from=document.hidden?0:Date.now();const f=()=>{if(document.hidden){if(from)sum+=Date.now()-from;from=0}else if(!from)from=Date.now()};document.addEventListener('visibilitychange',f);
@@ -129,9 +129,9 @@ function ask(w,label,done,limit=0){const stop=stopwatch(),src=DL.includes(w)?DL:
  // Бліц: час вийшов — відповідь не зарахована.
  if(limit)clock=setTimeout(()=>{if(!list.isConnected)return;const k=opts.findIndex(o=>o!==w);list.children[k].dispatchEvent(new CustomEvent('timeout'))},limit*1000)}
 
-function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();
+function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();S.tv={};
  (function step(){const w=mix(W.filter(x=>x[3]===lv&&!used.has(x)))[0];used.add(w);
-  ask(w,`Тест рівня · ${i+1} з 12`,ok=>{if(ok){score++;sum+=lv}lv=Math.max(1,Math.min(3,lv+(ok?1:-1)));return()=>{if(++i<12)step();else{const n=sum>=20?3:sum>=10?2:1;S.level=0;choose(n,score);S.level=0}}})})()}
+  ask(w,`Тест рівня · ${i+1} з 12`,ok=>{const t=S.tv[w[3]]||[0,0];S.tv[w[3]]=[t[0]+(ok?1:0),t[1]+1];if(ok){score++;sum+=lv}lv=Math.max(1,Math.min(3,lv+(ok?1:-1)));return()=>{if(++i<12)step();else{const n=sum>=20?3:sum>=10?2:1;S.level=0;choose(n,score);S.level=0}}})})()}
 
 let C={round:10,shift:0,hidden:[]};
 function pick(size=C.round){const t=dayNum(),seen=w=>S.srs[w[0]],L=W.filter(w=>!C.hidden.includes(w[0].toLowerCase())),level=Math.max(1,Math.min(3,S.level+C.shift));
@@ -294,7 +294,7 @@ function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30
   if(W.some(x=>x[0].toLowerCase()===w.toLowerCase()))return msg.textContent='Таке слово вже є в грі.';
   try{await api('suggest',{word:w});i.value='';msg.textContent='Дякуємо, слово в черзі на перевірку.'}catch(e){msg.textContent=e.message==='limit'?'На сьогодні ліміт пропозицій вичерпано.':'Потрібне одне українське слово.'}},'main'),back())}
 function settings(){const flip=(label,k,after)=>btn(`${label}: ${S[k]?'так':'ні'}`,()=>{S[k]=!S[k];save();after&&after();settings()});
- screen(el('h2','Налаштування'),btn('Тема оформлення',themes),btn(`Рівень: ${LEVELS[S.level]}`,()=>choose(S.level)),btn('Пройти тест ще раз',test),flip('Анонімно в рейтингу','anon'),flip('Приховати мої результати','hidden'),btn('Друзі',()=>friends()),
+ screen(el('h2','Налаштування'),btn('Тема оформлення',themes),btn(`Складність: ${LEVELS[S.level]}`,()=>choose(S.level)),btn('Пройти тест ще раз',test),flip('Анонімно в рейтингу','anon'),flip('Приховати мої результати','hidden'),btn('Друзі',()=>friends()),
   flip('Нагадування ввечері','remind',()=>{if(S.remind&&T&&T.requestWriteAccess&&T.isVersionAtLeast('6.9'))T.requestWriteAccess()}),back())}
 function themes(){screen(el('h2','Оформлення'),...THEMES.map(([id,n])=>btn(n,()=>{S.theme=id;save();themes()},S.theme===id?'main':'')),back())}
 

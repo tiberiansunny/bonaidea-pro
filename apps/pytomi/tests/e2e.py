@@ -42,7 +42,7 @@ try:
         b=page(br,2,duel,errs);b.get_by_role('button',name='Прийняти виклик').click();rounds(b,10);b.wait_for_selector('text=U1')
         print('duel:',b.inner_text('#app').replace('\n',' | '))
         b.get_by_role('button',name='← На головну').click()
-        if b.get_by_role('button',name='Почати тест').count():b.get_by_role('button',name='Пропустити й обрати рівень').click();b.locator('button.main').click()
+        if b.get_by_role('button',name='Почати тест').count():b.get_by_role('button',name='Пропустити й обрати складність').click();b.locator('button.main').click()
         b.get_by_role('button',name='Разом').click();b.get_by_role('button',name='Результати друзів').click();b.wait_for_selector('text=U1');print('board:',b.inner_text('#app').replace('\n',' | '))
         b.get_by_role('button',name='← На головну').click();b.get_by_role('button',name='Ще').click();b.get_by_role('button',name='Запропонувати слово').click();b.fill('input','крижма');b.get_by_role('button',name='Надіслати').click();b.wait_for_selector('text=в черзі')
         n=[m for m in sent if 'Пропозиція' in m[1].get('text','')];assert n
@@ -63,7 +63,7 @@ try:
         a.get_by_role('button',name='Уся статистика').click();a.screenshot(path='/tmp/dial.png');print(a.inner_text('#app').replace('\n',' | '))
         assert sum(v[1] for v in a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1')).dial").values())==12
         a.get_by_role('button',name='← На головну').click()
-        a.evaluate("S.lit=[180,200];save()");a.get_by_role('button',name='Прогрес').click();a.get_by_role('button',name='Статуси').click();assert 'Наддніпрянин' in a.inner_text('#app');a.screenshot(path='/tmp/st.png')
+        a.evaluate("S.lit=[180,200];save()");a.get_by_role('button',name='Прогрес').click();a.get_by_role('button',name='Статуси').click();assert 'Наддніпрянин' in a.inner_text('#app');a.screenshot(path='/tmp/st.png');a.get_by_role('button',name='☰ Меню').click();a.evaluate("S.lv={1:[9,10],2:[7,10],3:[5,10]};S.dial={'Гуцульські':[8,12]};save();home()");a.get_by_role('button',name='Рівень мови').click();t=a.inner_text('#app');assert 'B2' in t and 'гуцульські' in t,t;a.screenshot(path='/tmp/lvl.png',full_page=True)
         a.wait_for_timeout(1500);a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Разом').click();a.get_by_role('button',name='Результати друзів').click();a.wait_for_selector('text=U1 · Наддніпрянин')
         b.reload();b.wait_for_timeout(1500);b.evaluate("save()");b.wait_for_timeout(1500)
         a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Прогрес').click();a.get_by_role('button',name='Моя статистика').click();assert '≈' in a.inner_text('#app');a.screenshot(path='/tmp/stat.png',full_page=True)
