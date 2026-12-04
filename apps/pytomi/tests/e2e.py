@@ -65,6 +65,9 @@ try:
         a.get_by_role('button',name='← На головну').click()
         a.evaluate("S.lit=[180,200];save()");a.get_by_role('button',name='Статуси').click();assert 'Наддніпрянин' in a.inner_text('#app');a.screenshot(path='/tmp/st.png')
         a.wait_for_timeout(1500);a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Результати друзів').click();a.wait_for_selector('text=U1 · Наддніпрянин')
+        b.reload();b.wait_for_timeout(1500);b.evaluate("save()");b.wait_for_timeout(1500)
+        a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Моя статистика').click();assert '≈' in a.inner_text('#app');a.screenshot(path='/tmp/stat.png',full_page=True)
+        a.get_by_role('button',name='Порівняти з друзями').click();a.wait_for_selector('text=Найкращий із друзів');a.screenshot(path='/tmp/cmp.png',full_page=True)
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

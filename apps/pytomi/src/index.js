@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -99,6 +99,13 @@ async function api(path, req, env, bot) {
       OR id IN (SELECT b FROM friends WHERE a=?1) OR id IN (SELECT c2.user_id FROM chats c1 JOIN chats c2 ON c1.chat=c2.chat WHERE c1.user_id=?1))
       ORDER BY p DESC, id LIMIT 50`, id, weekKey()).all()).results;
     return json({ ok: true, bot, top: rows.map(r => ({ name: r.anon ? 'Анонім' : r.name, points: r.p, title: String(r.title || '').slice(0, 20), me: r.id === id })) });
+  }
+  if (path === 'compare') {
+    const rows = (await db(`SELECT name, anon, json_extract(state, '$.sum') AS sum FROM users WHERE id<>?1 AND state IS NOT NULL
+      AND (id IN (SELECT b FROM friends WHERE a=?1) OR id IN (SELECT c2.user_id FROM chats c1 JOIN chats c2 ON c1.chat=c2.chat WHERE c1.user_id=?1)) LIMIT 50`, id).all()).results;
+    const keys = ['known', 'fresh', 'acc', 'week', 'streak'];
+    const friends = rows.map(r => { let s = null; try { s = JSON.parse(r.sum); } catch (e) { } return s && { name: r.anon ? 'Анонім' : r.name, sum: Object.fromEntries(keys.map(k => [k, Number.isFinite(s[k]) ? s[k] : null])) }; }).filter(Boolean);
+    return json({ ok: true, friends });
   }
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {

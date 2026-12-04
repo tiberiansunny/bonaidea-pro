@@ -6,14 +6,14 @@ const startParam=(init&&T.initDataUnsafe.start_param)||new URLSearchParams(locat
 const KEY='ps.v1.u'+(user?user.id:'web');
 const THEMES=[['sonyah','Сонях'],['ihrovyi','Ігровий'],['nich','Нічне небо'],['vyshyvka','Вишиванка'],['petrykivka','Петриківка'],['drukarnia','Друкарня'],['plakat','Плакат'],['piksel','Піксель'],['klitynka','Клітинка'],['hazeta','Газета'],['zimiatyi','Зім’ятий папір'],['rvanyi','Рваний папір'],['kraft','Крафт'],['perhament','Пергамент'],['doshka','Крейдяна дошка'],['lon','Льон']];
 const LEVELS=['','Початківець','Знавець','Мовар'],GAP=[1,3,7,21,60];
-let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
+let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',lv:{},hist:{},unk:{},sum:null,anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const day=(shift=0)=>new Date(Date.now()+shift*864e5).toLocaleDateString('en-CA',{timeZone:'Europe/Kyiv'});
 const dayNum=()=>Math.floor(Date.parse(day())/864e5);
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 async function api(path,data={}){const r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:init,sp:startParam,...data})});const j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j}
 let timer;
-function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}document.documentElement.dataset.t=S.theme;
+function save(){if(W.length)S.sum=summary();S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}document.documentElement.dataset.t=S.theme;
  if(init){clearTimeout(timer);timer=setTimeout(()=>api('state',{state:JSON.stringify(S),anon:S.anon,remind:S.remind,last:S.last,streak:S.streak}).catch(()=>{}),600)}}
 function el(tag,text,cls,on){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(on)e.onclick=on;return e}
 const btn=(t,on,cls)=>{const b=el('button',t,cls,on);b.type='button';return b};
@@ -26,7 +26,7 @@ function home(){
  if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Спершу короткий тест: 12 запитань. Складність підлаштовується під твої відповіді.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
  screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),row('Страйк',(alive?S.streak:0)+' дн.'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
-  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Налаштування',settings))}
+  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Налаштування',settings))}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
 function ask(w,label,done){
@@ -54,7 +54,34 @@ function retitle(){const best=scores().filter(x=>x.n>=MIN&&x.p>=.7).sort((a,b)=>
 function statuses(){retitle();const left=NEED-total();
  screen(el('h2','Статуси'),card(el('h2',S.title||'Ще без статусу'),el('p',left>0?`До відкриття ще ${left} відповідей із ${NEED}.`:S.title?'Статус міняється разом з твоїми результатами.':`Потрібно ${MIN}+ відповідей і точність від 70% в одному напрямі.`)),
   ...scores().map(x=>row(x.name,x.n?`${Math.round(x.p*100)}% · ${x.n}`:'—',x.name===S.title)),card(el('p','Наддніпрянин — за основну базу слів, решта — за діалектні режими.')),back())}
-function learn(w,ok){S.lit=[S.lit[0]+(ok?1:0),S.lit[1]+1];retitle();const p=S.srs[w[0]]||{b:0};p.b=ok?Math.min(p.b+1,GAP.length):0;p.due=dayNum()+(ok?GAP[p.b-1]:1);S.srs[w[0]]=p}
+// Статистика. lv — відповіді на слова, побачені вперше (міра попередніх знань); unk — тоді не вгадані.
+function track(w,ok){const first=!S.srs[w[0]],t=dayNum(),h=S.hist[t]||(S.hist[t]=[0,0,0]);h[0]+=ok?1:0;h[1]++;
+ if(first){const l=S.lv[w[3]]||[0,0];S.lv[w[3]]=[l[0]+(ok?1:0),l[1]+1];if(!ok)S.unk[w[0]]=1}
+ else if(ok&&S.unk[w[0]]===1&&S.srs[w[0]].b>=1){S.unk[w[0]]=2;h[2]++}
+ for(const k in S.hist)if(t-k>60)delete S.hist[k]}
+// Оцінка: засвоєні з побачених + непобачені × частка знання за рівнем (з поправкою на вгадування 1 з 4).
+function estimate(){const all=Object.values(S.lv).reduce((a,x)=>[a[0]+x[0],a[1]+x[1]],[0,0]);if(all[1]<10)return null;
+ let n=0;for(const w of W){const p=S.srs[w[0]];if(p){if(p.b>0)n++;continue}const l=S.lv[w[3]],[r,t]=l&&l[1]>=5?l:all;n+=Math.max(0,(r/t-.25)/.75)}return Math.round(n)}
+function period(from,to){const t=dayNum();return Object.entries(S.hist).filter(([k])=>t-k>=from&&t-k<to).reduce((a,[,h])=>[a[0]+h[0],a[1]+h[1],a[2]+h[2]],[0,0,0])}
+function summary(){const w=period(0,7),unk=Object.values(S.unk);return{known:estimate(),learned:unk.filter(x=>x===2).length,unknown:unk.length,week:w[1],acc:w[1]?Math.round(w[0]/w[1]*100):null,fresh:w[2],streak:S.last>=day(-1)?S.streak:0}}
+function stats(){const m=summary(),prev=period(7,14),diff=(a,b,u)=>b==null||a==null?'':` (${a>=b?'+':''}${a-b}${u})`,pa=prev[1]?Math.round(prev[0]/prev[1]*100):null;
+ screen(el('h2','Моя статистика'),card(el('p','Імовірно знаєш слів'),el('h1',m.known==null?'—':`≈ ${m.known}`),el('p',m.known==null?'Потрібно щонайменше 10 нових слів.':`з ${W.length} у базі. Це оцінка, з відповідями вона точнішає.`)),
+  row('Засвоєно з раніше незнаних',m.unknown?`${m.learned} з ${m.unknown} · ${Math.round(m.learned/m.unknown*100)}%`:'—'),
+  row('Нових засвоєно за 7 днів',m.fresh+diff(m.fresh,prev[1]?prev[2]:null,'')),
+  row('Точність за 7 днів',m.acc==null?'—':m.acc+'%'+diff(m.acc,pa,' п.')),
+  row('Відповідей за 7 днів',m.week+diff(m.week,prev[1]||null,'')),
+  card(el('p','У дужках — зміна проти попередніх 7 днів.')),btn('Порівняти з друзями',compare,'main'),back())}
+const METRICS=[['known','Потенційно знає слів',''],['fresh','Нових засвоєно за тиждень',''],['acc','Точність за тиждень','%'],['week','Відповідей за тиждень',''],['streak','Страйк',' дн.']];
+async function compare(){const list=el('div');list.style.cssText='display:grid;gap:10px';screen(el('h2','Я і друзі'),list,back());
+ if(!init)return list.append(card(el('p','Порівняння працює в Telegram.')));
+ try{save();await api('state',{state:JSON.stringify(S),anon:S.anon,remind:S.remind,last:S.last,streak:S.streak});const {friends}=await api('compare');
+  if(!friends.length)return list.append(card(el('p','Поки немає друзів зі статистикою. Запроси когось через «Результати друзів» або дуель.')));
+  const me=summary();for(const [k,label,u] of METRICS){const others=friends.filter(f=>typeof f.sum[k]==='number');if(me[k]==null||!others.length)continue;
+   const best=others.reduce((a,b)=>b.sum[k]>a.sum[k]?b:a),avg=Math.round(others.reduce((a,f)=>a+f.sum[k],0)/others.length),below=others.filter(f=>f.sum[k]<me[k]).length;
+   list.append(card(el('b',label),el('p',`Ти: ${me[k]}${u} · друзі в середньому: ${avg}${u}`),el('p',`Найкращий із друзів: ${best.name}, ${best.sum[k]}${u}`),el('p',`Ти попереду ${below} з ${others.length}`)))}
+  if(!list.children.length)list.append(card(el('p','Зіграй кілька кіл, щоб було що порівнювати.')))}
+ catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+function learn(w,ok){track(w,ok);S.lit=[S.lit[0]+(ok?1:0),S.lit[1]+1];retitle();const p=S.srs[w[0]]||{b:0};p.b=ok?Math.min(p.b+1,GAP.length):0;p.due=dayNum()+(ok?GAP[p.b-1]:1);S.srs[w[0]]=p}
 function streak(){const t=day();if(S.last===t)return;const week=Math.floor((dayNum()+3)/7);
  if(S.last===day(-1))S.streak++;else if(S.last===day(-2)&&S.freeze!==String(week)){S.streak++;S.freeze=String(week)}else S.streak=1;S.last=t}
 
