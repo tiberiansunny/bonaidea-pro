@@ -10,8 +10,8 @@
   "analytics": { "binding": "SQL" },
   "vars": {
     // Cloudflare Access: team name (<team>.cloudflareaccess.com) and the application AUD tag. Empty → every request gets 403.
-    "ACCESS_TEAM": "",
-    "ACCESS_AUD": ""
+    "ACCESS_TEAM": "patient-block-a8bc",
+    "ACCESS_AUD": "39e28a9306c05575a1aed71308c1a176ed08068938b8a1a9d70ba0bba42024e7"
   },
   "observability": { "enabled": true }
 }
