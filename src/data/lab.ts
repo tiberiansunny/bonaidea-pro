@@ -22,6 +22,7 @@ export interface LabItem {
   price: string;      // free, freemium, paid
   since: string;      // first release, e.g. 'dec 2026'
   health?: string;    // key in /api/lab-status → live online dot + version
+  preview?: string;   // /media/lab/<name> → <name>.mp4 loop + <name>.webp poster (1280×800, ≤1 MB)
 }
 
 export const lab: LabItem[] = [
@@ -38,6 +39,7 @@ export const lab: LabItem[] = [
     price: 'free',
     since: 'dec 2026',
     health: 'slova',
+    preview: '/media/lab/slova',
   },
   {
     t: 'Maister z nulia',
@@ -52,5 +54,6 @@ export const lab: LabItem[] = [
     price: 'free',
     since: 'dec 2026',
     health: 'maister',
+    preview: '/media/lab/maister',
   },
 ];

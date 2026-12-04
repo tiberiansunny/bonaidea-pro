@@ -1,0 +1,17 @@
+from PIL import Image, ImageDraw, ImageFilter
+W,H=1280,800; SW,SH=600,1169; R=44; M=70
+s=Image.new('RGB',(W,H),(250,250,244)); d=ImageDraw.Draw(s)
+for x in range(0,W,40): d.line([(x,0),(x,H)],fill=(214,227,242),width=2)
+for y in range(0,H,40): d.line([(0,y),(W,y)],fill=(214,227,242),width=2)
+d.line([(120,0),(120,H)],fill=(232,140,146),width=3)
+s.save('/tmp/rec/edit/bg2_slova.png')
+m=Image.new('RGBA',(W,H),(231,233,228,255))
+g=Image.new('RGBA',(W,H),(0,0,0,0)); dg=ImageDraw.Draw(g); dg.ellipse([260,200,1020,1100],fill=(255,196,30,140)); g=g.filter(ImageFilter.GaussianBlur(130)); m.alpha_composite(g)
+band=Image.new('RGBA',(W,64),(255,196,30,255)); db=ImageDraw.Draw(band)
+for x in range(-100,W+100,56): db.polygon([(x,0),(x+28,0),(x-36,64),(x-64,64)],fill=(24,24,28,255))
+m.alpha_composite(band,(0,H-64)); m.convert('RGB').save('/tmp/rec/edit/bg2_maister.png')
+mask=Image.new('L',(SW,SH),0); ImageDraw.Draw(mask).rounded_rectangle([0,0,SW-1,SH-1],R,fill=255); mask.save('/tmp/rec/edit/mask2.png')
+sh=Image.new('RGBA',(SW+2*M,SH+2*M),(0,0,0,0)); ds=ImageDraw.Draw(sh)
+ds.rounded_rectangle([M-10,M+14,M+SW+10,M+SH+30],R+10,fill=(16,20,50,110)); sh=sh.filter(ImageFilter.GaussianBlur(26))
+ds=ImageDraw.Draw(sh); ds.rounded_rectangle([M-1,M-1,M+SW,M+SH],R+1,outline=(20,22,30,60),width=2)
+sh.save('/tmp/rec/edit/shadow2.png')
