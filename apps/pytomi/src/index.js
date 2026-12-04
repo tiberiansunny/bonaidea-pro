@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -38,6 +38,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS duels (id TEXT PRIMARY KEY, owner INTEGER, words TEXT, created INTEGER)',
   'CREATE TABLE IF NOT EXISTS results (duel TEXT, user_id INTEGER, correct INTEGER, ms INTEGER, PRIMARY KEY (duel, user_id))',
   'CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT UNIQUE, user_id INTEGER, created INTEGER, status TEXT DEFAULT \'new\', meaning TEXT, example TEXT, level INTEGER DEFAULT 2)',
+  'CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, word TEXT DEFAULT \'\', text TEXT, status TEXT DEFAULT \'open\', note TEXT, created INTEGER)',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'
 ];
 let ready = null;
@@ -60,6 +61,62 @@ const admins = env => String(env.ADMIN_IDS || '').split(',').map(s => s.trim()).
 const kyivDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
 const weekKey = () => String(Math.floor((Date.parse(kyivDay()) / 864e5 + 3) / 7));
 const int = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
+
+/* ===== Тікети й щоденний аналіз =====
+   Автоматично змінюються лише безпечні параметри: довжина кола, складність нових слів, приховання слова з помилкою.
+   Критична маса — MASS різних людей. Текст тікета ніколи не виконується, він лише читається адміністратором. */
+const MASS = 3, TYPES = { word: 'помилка в слові', long: 'кола задовгі', short: 'кола закороткі', hard: 'заскладно', easy: 'залегко', bug: 'щось не працює', idea: 'ідея' };
+const STATUS = { open: 'відкритий', done: 'виконано', later: 'відкладено', rejected: 'відхилено' };
+const DEFAULTS = { round: 10, shift: 0, hidden: [], changed: {} };
+async function getConfig(env) { const r = await env.DB.prepare("SELECT v FROM meta WHERE k='config'").first(); return { ...DEFAULTS, ...(r ? JSON.parse(r.v) : {}) }; }
+const setMeta = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)').bind(k, v).run();
+async function setStatus(env, id, status, note) {
+  const t = await env.DB.prepare('SELECT user_id, status FROM tickets WHERE id=?').bind(id).first(); if (!t) return false;
+  await env.DB.prepare('UPDATE tickets SET status=?, note=? WHERE id=?').bind(status, note || null, id).run();
+  if (status !== t.status && status !== 'open') await tg(env, 'sendMessage', { chat_id: t.user_id, text: `Тікет #${id}: ${STATUS[status]}.${note ? '\n' + note : ''}` }).catch(() => { });
+  return true;
+}
+export async function analyze(env) {
+  const cfg = await getConfig(env), today = Date.parse(kyivDay()) / 864e5, log = [];
+  const open = (await env.DB.prepare("SELECT id, user_id, type, word FROM tickets WHERE status='open' ORDER BY id LIMIT 500").all()).results;
+  const people = list => new Set(list.map(t => t.user_id)).size, of = type => open.filter(t => t.type === type);
+  const close = async (list, status, note) => { for (const t of list.slice(0, 15)) await setStatus(env, t.id, status, note); };
+  for (const word of new Set(of('word').map(t => t.word))) {
+    const list = of('word').filter(t => t.word === word); if (people(list) < MASS) continue;
+    if (cfg.hidden.length >= 20) { log.push(`«${word}»: ліміт прихованих слів, перевір вручну.`); continue; }
+    if (!cfg.hidden.includes(word)) cfg.hidden.push(word);
+    log.push(`Приховано слово «${word}» до перевірки.`); await close(list, 'done', 'Слово приховано до перевірки.');
+  }
+  for (const [key, up, down, step, min, max, label] of [['round', 'short', 'long', 2, 6, 14, 'Слів у колі'], ['shift', 'easy', 'hard', 1, -1, 1, 'Зсув складності']]) {
+    const a = of(up), b = of(down), net = people(a) - people(b); if (Math.abs(net) < MASS) continue;
+    if (today - (cfg.changed[key] || 0) < 7) continue; // не частіше разу на тиждень
+    const next = Math.max(min, Math.min(max, cfg[key] + Math.sign(net) * step)), list = net > 0 ? a : b;
+    if (next === cfg[key]) { await close(list, 'later', 'Досягнуто межі автоматичних змін.'); log.push(`${label}: межа ${next}.`); continue; }
+    log.push(`${label}: ${cfg[key]} → ${next}.`); cfg[key] = next; cfg.changed[key] = today; await close(list, 'done', `${label}: тепер ${next}.`);
+  }
+  for (const type of ['bug', 'idea']) if (people(of(type)) >= MASS) log.push(`Зібралась критична маса: ${TYPES[type]} (${of(type).length}). Потрібне твоє рішення: /tickets`);
+  await setMeta(env, 'config', JSON.stringify(cfg));
+  return log;
+}
+async function daily(env) {
+  const today = kyivDay(), r = await env.DB.prepare("SELECT v FROM meta WHERE k='analyzed'").first();
+  if (r && r.v === today) return;
+  await setMeta(env, 'analyzed', today);
+  const log = await analyze(env), n = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE status='open' AND created>?").bind(Date.now() - 864e5).first();
+  if (!log.length && !n.n) return;
+  for (const a of admins(env)) await tg(env, 'sendMessage', { chat_id: a, text: `Аналіз тікетів ${today}\nНових за добу: ${n.n}\n${log.join('\n') || 'Автоматичних змін немає.'}` });
+}
+async function adminTickets(env, text, say) {
+  if (text === '/tickets') {
+    const rows = (await env.DB.prepare("SELECT id, type, word, text FROM tickets WHERE status='open' ORDER BY id DESC LIMIT 15").all()).results;
+    return say(rows.length ? rows.map(t => `#${t.id} ${TYPES[t.type]}${t.word ? ' «' + t.word + '»' : ''}: ${t.text.slice(0, 160)}`).join('\n\n') + '\n\n/done id · /later id · /reject id (можна з приміткою)' : 'Відкритих тікетів немає.');
+  }
+  if (text === '/analyze') return say((await analyze(env)).join('\n') || 'Критичної маси немає.');
+  if (text === '/reset') { await setMeta(env, 'config', JSON.stringify(DEFAULTS)); return say('Автоматичні зміни скасовано.'); }
+  const m = /^\/(done|later|reject|open) (\d+)(?: ([\s\S]{1,300}))?$/.exec(text);
+  if (m) return say(await setStatus(env, Number(m[2]), m[1] === 'reject' ? 'rejected' : m[1], m[3]) ? 'Збережено.' : 'Немає такого тікета.');
+  return null;
+}
 const befriend = (env, a, b) => [[a, b], [b, a]].map(p => env.DB.prepare('INSERT OR IGNORE INTO friends(a, b) VALUES(?, ?)').bind(...p));
 
 async function touch(env, user, sp, initData) {
@@ -80,7 +137,7 @@ async function api(path, req, env, bot) {
   if (path === 'session') {
     const u = await db('SELECT state FROM users WHERE id=?', id).first();
     const words = (await db("SELECT word, meaning, example, level FROM suggestions WHERE status='ok'").all()).results;
-    return json({ ok: true, bot, state: u.state, words: words.map(w => [w.word, w.meaning, w.example, w.level]) });
+    return json({ ok: true, bot, config: await getConfig(env), state: u.state, words: words.map(w => [w.word, w.meaning, w.example, w.level]) });
   }
   if (path === 'state') {
     if (typeof b.state !== 'string' || b.state.length > 100000) return bad('state');
@@ -88,7 +145,7 @@ async function api(path, req, env, bot) {
     return json({ ok: true });
   }
   if (path === 'score') {
-    if (!int(b.total, 1, 10) || !int(b.correct, 0, b.total)) return bad('score');
+    if (!int(b.total, 1, 14) || !int(b.correct, 0, b.total)) return bad('score');
     const w = weekKey();
     await db('UPDATE users SET points=points+?1, week_points=CASE WHEN week=?2 THEN week_points+?1 ELSE ?1 END, week=?2, last_round=?3 WHERE id=?4 AND last_round<?3-5000', b.correct, w, now, id).run();
     return json({ ok: true });
@@ -107,6 +164,15 @@ async function api(path, req, env, bot) {
     const friends = rows.map(r => { let s = null; try { s = JSON.parse(r.sum); } catch (e) { } return s && { name: r.anon ? 'Анонім' : r.name, sum: Object.fromEntries(keys.map(k => [k, Number.isFinite(s[k]) ? s[k] : null])) }; }).filter(Boolean);
     return json({ ok: true, friends });
   }
+  if (path === 'ticket/create') {
+    const text = String(b.text || '').trim(), word = b.type === 'word' ? String(b.word || '').trim().toLowerCase().slice(0, 30) : '';
+    if (!Object.hasOwn(TYPES, b.type) || text.length > 500 || (['bug', 'idea'].includes(b.type) && text.length < 10) || (b.type === 'word' && word.length < 2)) return bad('ticket');
+    const c = await db('SELECT COUNT(*) AS n FROM tickets WHERE user_id=? AND created>?', id, now - 864e5).first(); if (c.n >= 3) return bad('limit', 429);
+    if (!['bug', 'idea'].includes(b.type) && await db("SELECT 1 FROM tickets WHERE user_id=? AND type=? AND word=? AND status='open'", id, b.type, word).first()) return bad('dup', 409);
+    await db('INSERT INTO tickets(user_id, type, word, text, created) VALUES(?, ?, ?, ?, ?)', id, b.type, word, text, now).run();
+    return json({ ok: true });
+  }
+  if (path === 'ticket/list') return json({ ok: true, tickets: (await db('SELECT id, type, word, text, status, note FROM tickets WHERE user_id=? ORDER BY id DESC LIMIT 20', id).all()).results });
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {
     if (!Array.isArray(b.words) || !int(b.words.length, 1, 10) || !b.words.every(w => typeof w === 'string' && w.length <= 40) || !int(b.correct, 0, b.words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
@@ -143,6 +209,7 @@ async function botUpdate(env, up) {
   const msg = up.message; if (!msg || !msg.from || !msg.chat || msg.chat.type !== 'private') return;
   const text = String(msg.text || ''), say = (t, extra = {}) => tg(env, 'sendMessage', { chat_id: msg.chat.id, text: t, ...extra });
   if (admins(env).includes(String(msg.from.id))) {
+    const done = await adminTickets(env, text, say); if (done) return done;
     let m = /^\/add (\d+) ([^|]+)\|([^|]+?)(?:\|\s*([123]))?\s*$/s.exec(text);
     if (m) {
       const s = await env.DB.prepare('SELECT word FROM suggestions WHERE id=?').bind(Number(m[1])).first(); if (!s) return say('Немає такої пропозиції.');
@@ -162,7 +229,7 @@ export async function reminders(env) {
   const today = kyivDay();
   const rows = (await env.DB.prepare('SELECT id, streak, last_day FROM users WHERE remind=1 AND (last_day IS NULL OR last_day<>?1) AND (reminded IS NULL OR reminded<>?1) LIMIT 20').bind(today).all()).results;
   for (const r of rows) {
-    const d = await tg(env, 'sendMessage', { chat_id: r.id, text: (r.last_day === kyivDay(Date.now() - 864e5) ? `Страйк ${r.streak} дн. чекає на сьогоднішнє коло.` : 'Час на 10 питомих слів.') + '\nВимкнути: /stop', reply_markup: playKb(env.APP_URL) });
+    const d = await tg(env, 'sendMessage', { chat_id: r.id, text: (r.last_day === kyivDay(Date.now() - 864e5) ? `Страйк ${r.streak} дн. чекає на сьогоднішнє коло.` : 'Час на коло питомих слів.') + '\nВимкнути: /stop', reply_markup: playKb(env.APP_URL) });
     await env.DB.prepare('UPDATE users SET reminded=?, remind=? WHERE id=?').bind(today, d.error_code === 403 ? 0 : 1, r.id).run();
   }
 }
@@ -182,5 +249,5 @@ export default {
     }
     return api(path.slice(5), req, env, bot);
   },
-  async scheduled(ev, env) { if (env.BOT_TOKEN && env.APP_URL) { await boot(env); await reminders(env); } }
+  async scheduled(ev, env) { if (env.BOT_TOKEN && env.APP_URL) { await boot(env); await daily(env); await reminders(env); } }
 };

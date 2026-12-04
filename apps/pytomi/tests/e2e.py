@@ -68,6 +68,16 @@ try:
         b.reload();b.wait_for_timeout(1500);b.evaluate("save()");b.wait_for_timeout(1500)
         a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Моя статистика').click();assert '≈' in a.inner_text('#app');a.screenshot(path='/tmp/stat.png',full_page=True)
         a.get_by_role('button',name='Порівняти з друзями').click();a.wait_for_selector('text=Найкращий із друзів');a.screenshot(path='/tmp/cmp.png',full_page=True)
+        a.reload();a.get_by_role('button',name='Покращити гру').click();a.get_by_role('button',name='Кола задовгі').click();a.get_by_role('button',name='Надіслати').click();a.wait_for_selector('text=відкритий')
+        for u in (2,3):post('/api/ticket/create',{'initData':init(u),'type':'long','text':''})
+        assert post('/api/ticket/create',{'initData':init(3),'type':'long','text':''})==409
+        cmd=lambda t:post('/bot',{'message':{'from':{'id':1},'chat':{'id':1,'type':'private'},'text':t}},{'x-telegram-bot-api-secret-token':sec})
+        cmd('/analyze');assert post('/api/session',{'initData':init(2)})['config']['round']==8
+        post('/api/ticket/create',{'initData':init(2),'type':'idea','text':'Додати звук до відповідей'})
+        i=post('/api/ticket/list',{'initData':init(2)})['tickets'][0]['id'];cmd(f'/later {i} пізніше')
+        assert post('/api/ticket/list',{'initData':init(2)})['tickets'][0]['status']=='later'
+        a.reload();a.get_by_role('button',name='Покращити гру').click();a.get_by_role('button',name='Мої тікети').click();a.wait_for_selector('text=виконано');a.screenshot(path='/tmp/tk.png')
+        a.get_by_role('button',name='← На головну').click();assert a.evaluate("pick().length")==8
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')

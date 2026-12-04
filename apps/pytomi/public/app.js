@@ -26,7 +26,7 @@ function home(){
  if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Спершу короткий тест: 12 запитань. Складність підлаштовується під твої відповіді.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
  screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),row('Страйк',(alive?S.streak:0)+' дн.'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
-  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Налаштування',settings))}
+  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Покращити гру',tickets),btn('Налаштування',settings))}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
 function ask(w,label,done){
@@ -41,11 +41,12 @@ function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();
  (function step(){const w=mix(W.filter(x=>x[3]===lv&&!used.has(x)))[0];used.add(w);
   ask(w,`Тест рівня · ${i+1} з 12`,ok=>{if(ok){score++;sum+=lv}lv=Math.max(1,Math.min(3,lv+(ok?1:-1)));return()=>{if(++i<12)step();else{const n=sum>=20?3:sum>=10?2:1;S.level=0;choose(n,score);S.level=0}}})})()}
 
-function pick(){const t=dayNum(),seen=w=>S.srs[w[0]];
- const due=mix(W.filter(w=>seen(w)&&seen(w).due<=t)).slice(0,6),fresh=mix(W.filter(w=>!seen(w)));
- fresh.sort((a,b)=>Math.abs(a[3]-S.level)-Math.abs(b[3]-S.level));
- const rest=W.filter(w=>seen(w)&&seen(w).due>t).sort((a,b)=>seen(a).due-seen(b).due);
- return mix([...new Set([...due,...fresh,...rest])].slice(0,10))}
+let C={round:10,shift:0,hidden:[]};
+function pick(size=C.round){const t=dayNum(),seen=w=>S.srs[w[0]],L=W.filter(w=>!C.hidden.includes(w[0].toLowerCase())),level=Math.max(1,Math.min(3,S.level+C.shift));
+ const due=mix(L.filter(w=>seen(w)&&seen(w).due<=t)).slice(0,6),fresh=mix(L.filter(w=>!seen(w)));
+ fresh.sort((a,b)=>Math.abs(a[3]-level)-Math.abs(b[3]-level));
+ const rest=L.filter(w=>seen(w)&&seen(w).due>t).sort((a,b)=>seen(a).due-seen(b).due);
+ return mix([...new Set([...due,...fresh,...rest])].slice(0,size))}
 // Статуси відкриваються після NEED відповідей; напрям — той, де найвища точність.
 const NEED=200,MIN=30,NAMES={'Наддніпрянин':'Наддніпрянин','Гуцульські':'Гуцул','Галицькі':'Галичанин','Закарпатські':'Закарпатець'};
 const total=()=>S.lit[1]+Object.values(S.dial).reduce((a,x)=>a+x[1],0);
@@ -86,7 +87,7 @@ function streak(){const t=day();if(S.last===t)return;const week=Math.floor((dayN
  if(S.last===day(-1))S.streak++;else if(S.last===day(-2)&&S.freeze!==String(week)){S.streak++;S.freeze=String(week)}else S.streak=1;S.last=t}
 
 function play({duel=false,join=null}={}){
- const words=join?join.words.map(n=>W.find(w=>w[0]===n)).filter(Boolean):pick();let i=0,c=0,ms=0;const missed=[];
+ const words=join?join.words.map(n=>W.find(w=>w[0]===n)).filter(Boolean):pick(duel?10:C.round);let i=0,c=0,ms=0;const missed=[];
  if(!words.length)return home();
  (function step(){const t0=Date.now();ask(words[i],`${join?'Дуель':'Коло'} · ${i+1} з ${words.length}`,ok=>{ms+=Date.now()-t0;if(ok)c++;else missed.push(words[i][0]);learn(words[i],ok);save();return()=>++i<words.length?step():end()})})();
  function end(){S.points+=c;streak();save();
@@ -123,6 +124,17 @@ function dialRound(only){const gs=only?[only]:groups(),per=only?10:4;
     after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',`${w[3]} говірки`)),btn('Далі',()=>++i<list.length?step():end(),'main'));after.lastChild.scrollIntoView({block:'nearest'})});box.append(b)}
   screen(el('p',`Діалекти · ${i+1} з ${list.length}`),card(el('p',rev?'Яким діалектним словом це назвуть?':`Що означає слово? (${w[3].toLowerCase()})`),el('h1',rev?w[2]:w[0])),box,after,back())})();
  function end(){screen(el('h1',`${c} з ${list.length}`),...Object.entries(now).map(([g,[r,n]])=>row(g,`${r}/${n}`)),btn('Уся статистика',dialects,'main'),back())}}
+const TYPES={word:'Помилка в слові',long:'Кола задовгі',short:'Кола закороткі',hard:'Заскладно',easy:'Залегко',bug:'Щось не працює',idea:'Ідея'},STATUS={open:'відкритий',done:'виконано',later:'відкладено',rejected:'відхилено'};
+function tickets(){screen(el('h2','Покращити гру'),card(el('p','Обери тему. Коли набереться достатньо однакових зауважень, гра підлаштується.')),...Object.entries(TYPES).map(([k,n])=>btn(n,()=>ticket(k))),btn('Мої тікети',myTickets,'main'),back())}
+function ticket(type){const w=el('input'),i=el('input'),msg=el('p','');w.placeholder='Яке слово';w.maxLength=30;w.setAttribute('aria-label','Слово');i.placeholder=['bug','idea'].includes(type)?'Опиши (від 10 символів)':'Коментар (необовʼязково)';i.maxLength=500;i.setAttribute('aria-label','Коментар');
+ const send=btn('Надіслати',async()=>{if(!init)return msg.textContent='Тікети працюють у Telegram.';send.disabled=true;
+  try{await api('ticket/create',{type,word:w.value,text:i.value});myTickets()}catch(e){send.disabled=false;msg.textContent='Не прийнято: перевір поля. Не більше 3 тікетів на добу, без повторів.'}},'main');
+ screen(el('h2',TYPES[type]),type==='word'&&w,i,send,msg,btn('← Назад',tickets))}
+async function myTickets(){const list=el('div');list.style.cssText='display:grid;gap:10px';screen(el('h2','Мої тікети'),list,btn('← Назад',tickets),back());
+ if(!init)return list.append(card(el('p','Тікети працюють у Telegram.')));
+ try{const r=await api('ticket/list');if(!r.tickets.length)list.append(card(el('p','Тікетів ще немає.')));
+  for(const t of r.tickets)list.append(card(el('b',`#${t.id} ${TYPES[t.type]}${t.word?' «'+t.word+'»':''} · ${STATUS[t.status]}`),el('p',t.text),el('p',t.note||'')))}
+ catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
 function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30;i.setAttribute('aria-label','Нове слово');const msg=el('p','Напиши лише слово. Опис додамо після перевірки.');
  screen(el('h2','Запропонувати слово'),card(msg),i,btn('Надіслати',async()=>{const w=i.value.trim();if(!init)return msg.textContent='Пропозиції приймаються в Telegram.';
   if(W.some(x=>x[0].toLowerCase()===w.toLowerCase()))return msg.textContent='Таке слово вже є в грі.';
@@ -134,6 +146,6 @@ function themes(){screen(el('h2','Оформлення'),...THEMES.map(([id,n])=
 
 (async()=>{document.documentElement.dataset.t=S.theme;
  try{[W,DL]=await Promise.all(['words.json','dialects.json'].map(async f=>(await fetch(f)).json()))}catch(e){return screen(card(el('p','Не вдалося завантажити слова. Онови сторінку.')))}
- if(init)try{const r=await api('session');bot=r.bot;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
+ if(init)try{const r=await api('session');bot=r.bot;if(r.config)C=r.config;for(const w of r.words)if(!W.some(x=>x[0]===w[0]))W.push(w);
   if(r.state){const old=JSON.parse(r.state);if(old.updated>S.updated)Object.assign(S,old)}document.documentElement.dataset.t=S.theme}catch(e){}
  const m=/^duel_([a-f0-9]{12})$/.exec(startParam);if(m&&init)showDuel(m[1]);else home()})();
