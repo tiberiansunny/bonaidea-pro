@@ -5,7 +5,7 @@ const wod=()=>W[(dayNum()*7919)%BASE];
 const VOW='аеєиіїоуюя';
 function report(word){const b=btn('⚑ Помилка в слові',async()=>{if(!init){b.textContent='Повідомити можна в Telegram';return}b.disabled=true;
   try{await api('ticket/create',{type:'word',word,text:''});b.textContent='Дякую, перевіримо'}catch(e){b.textContent=e.message==='dup'?'Ти вже повідомляв про це слово':e.message==='limit'?'Ліміт: 3 повідомлення на добу':'Не надіслано'}});return b}
-function wordday(){const w=wod();screen(el('p','Слово дня'),card(el('h1',stressed(w[0])),el('p',w[1]),el('p',w[2])),say(w[0]),report(w[0]),back())}
+function wordday(){const w=wod();screen(el('p','Слово дня'),card(el('h1',stressed(w[0])),el('p',w[1]),el('p',w[2]),origin(w[0])),say(w[0]),report(w[0]),back())}
 async function games(){if(!SOLO)try{SOLO=await(await fetch('solo.json')).json()}catch(e){return screen(card(el('p','Не вдалося завантажити. Спробуй ще раз.')),back())}
  const rec=k=>(S.solo||{})[k]?` · рекорд ${S.solo[k]}`:'';
  screen(el('h2','Ігри зі словами'),nav('fire','Наголос'+rec('stress'),stressGame),nav('map','Зайве слово'+rec('odd'),oddGame),nav('duel','Заміни запозичення'+rec('loan'),loanGame),
