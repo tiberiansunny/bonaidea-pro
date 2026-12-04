@@ -58,6 +58,13 @@ try:
         for i,nm in enumerate(names):
             a.get_by_role('button',name=nm,exact=True).click();a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Грати').click();a.wait_for_timeout(700);a.screenshot(path=f'/tmp/th{i:02}.png')
             a.reload();a.get_by_role('button',name='Налаштування').click();a.get_by_role('button',name='Тема оформлення').click()
+        a.reload();a.get_by_role('button',name='Діалекти').click();a.get_by_role('button',name='Тест: суміш діалектів').click()
+        for i in range(12):a.locator('#app > div button').first.click();a.get_by_role('button',name='Далі',exact=True).click()
+        a.get_by_role('button',name='Уся статистика').click();a.screenshot(path='/tmp/dial.png');print(a.inner_text('#app').replace('\n',' | '))
+        assert sum(v[1] for v in a.evaluate("JSON.parse(localStorage.getItem('ps.v1.u1')).dial").values())==12
+        a.get_by_role('button',name='← На головну').click()
+        a.evaluate("S.lit=[180,200];save()");a.get_by_role('button',name='Статуси').click();assert 'Наддніпрянин' in a.inner_text('#app');a.screenshot(path='/tmp/st.png')
+        a.wait_for_timeout(1500);a.get_by_role('button',name='← На головну').click();a.get_by_role('button',name='Результати друзів').click();a.wait_for_selector('text=U1 · Наддніпрянин')
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')
