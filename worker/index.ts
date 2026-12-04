@@ -4,6 +4,7 @@ interface Env {
   ASSETS: Fetcher;
   EMAIL: { send: (msg: Record<string, unknown>) => Promise<unknown> };
   BRIEFS: KVNamespace;
+  EVENTS?: { writeDataPoint: (p: { indexes?: string[]; blobs?: string[]; doubles?: number[] }) => void };
 }
 
 const TO = 'dc@bonaidea.pro';
@@ -106,7 +107,10 @@ export default {
     }
     if (url.pathname === '/api/brief') {
       if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
-      return handleBrief(req, env);
+      const res = await handleBrief(req, env);
+      // Central analytics (bona_events): one point per accepted brief; never throws.
+      if (res.status === 200) try { env.EVENTS?.writeDataPoint({ indexes: ['site'], blobs: ['site', 'brief_sent', '', 'web', String((req as any).cf?.country || ''), (req.headers.get('referer') || '').slice(0, 96), ''], doubles: [0, 1] }); } catch {}
+      return res;
     }
     return env.ASSETS.fetch(req);
   },

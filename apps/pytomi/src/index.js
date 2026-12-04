@@ -1,3 +1,4 @@
+import { withTracking, botEvents, initUser } from './track.js';
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
 const VERSION = '2.7.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -391,7 +392,7 @@ export async function reminders(env) {
     await env.DB.prepare('UPDATE users SET reminded=?, remind=? WHERE id=?').bind(today, d.error_code === 403 ? 0 : 1, r.id).run();
   }
 }
-export default {
+const handler = {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
     if (!(path === '/health' || path === '/bot' || path.startsWith('/api/'))) return env.ASSETS.fetch(req);
@@ -409,3 +410,15 @@ export default {
   },
   async scheduled(ev, env) { if (env.BOT_TOKEN && env.APP_URL) { const bot = await boot(env); await daily(env); await channelPost(env, bot); await reminders(env); } }
 };
+
+// Central analytics (bona_events). Wrapper only reads a copy of the request after the response is ready.
+const mapSlova = (path, b) => {
+  if (path === '/bot') return botEvents(b);
+  const p = path.slice(5), u = initUser(b.initData), base = { user: u.id, platform: b.initData ? 'telegram' : 'web' };
+  if (p === 'session') return [['open', { ...base, source: (u.sp || String(b.sp || '')).replace(/[0-9a-f]{6,}$/i, '').slice(0, 24) }]];
+  if (p === 'score') return [['round', { ...base, value: b.correct, detail: `${b.correct}/${b.total}`, ok: b.total ? b.correct / b.total >= 0.7 : undefined }]];
+  if (p === 'guest/finish') return [['guest_duel', { platform: 'web', value: b.correct }]];
+  if (p === 'state') return [];
+  return [[p.replace(/\//g, '_').slice(0, 32), base]];
+};
+export default withTracking('slova', handler, mapSlova);

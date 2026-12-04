@@ -1,3 +1,4 @@
+import { withTracking, botEvents, initUser } from './track.js';
 // «Майстер з нуля» — сервер Telegram Mini App на Cloudflare Workers + D1.
 // Роздає гру (static assets), приймає події й прогрес з перевіркою initData, обслуговує бота,
 // надсилає нагадування про серію (cron) і віддає статистику для розробника.
@@ -341,7 +342,7 @@ async function setup(req, env, origin) {
   return json(out);
 }
 
-export default {
+const handler = {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), origin = url.origin, p = url.pathname;
     try {
@@ -361,3 +362,19 @@ export default {
   },
   async scheduled(event, env, ctx) { ctx.waitUntil(reminders(env, env.APP_URL || '')); }
 };
+
+// Central analytics (bona_events). Wrapper only reads a copy of the request after the response is ready.
+const KEEP = new Set(['onb_done', 'lesson_done', 'test_done', 'review_done', 'sim_open', 'achievement', 'level_up', 'pro_view', 'invite', 'org_lead', 'js_error', 'home_screen_added']);
+const mapMaister = (path, b) => {
+  if (path === '/bot') return botEvents(b);
+  const p = path.slice(5), u = initUser(b.initData), c = b.client || {}, base = { user: u.id, platform: c.platform ? 'telegram:' + String(c.platform).slice(0, 12) : (b.initData ? 'telegram' : 'web') };
+  if (p === 'session') return [['open', { ...base, source: (u.sp || String(c.sp || '')).replace(/\d{5,}$/, '').slice(0, 24) }]];
+  if (p === 'events') return (Array.isArray(b.events) ? b.events : []).filter((e) => e && KEEP.has(e.n)).slice(0, 30).map((e) => {
+    const q = (e.p && typeof e.p === 'object') ? e.p : {};
+    const unit = q.l ?? q.ch ?? q.src ?? q.id ?? q.k ?? q.level ?? '';
+    const ok = q.ok ?? q.pass; const val = q.acc ?? q.score ?? q.secs ?? q.n ?? 0;
+    return [e.n, { ...base, detail: String(unit).slice(0, 40), value: typeof val === 'number' ? val : 0, ok: ok === undefined || ok === null ? undefined : !!ok }];
+  });
+  return [];
+};
+export default withTracking('maister', handler, mapMaister);
