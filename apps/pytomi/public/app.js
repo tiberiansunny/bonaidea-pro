@@ -6,7 +6,7 @@ const startParam=(init&&T.initDataUnsafe.start_param)||new URLSearchParams(locat
 const KEY='ps.v1.u'+(user?user.id:'web');
 const THEMES=[['sonyah','Сонях'],['ihrovyi','Ігровий'],['nich','Нічне небо'],['vyshyvka','Вишиванка'],['petrykivka','Петриківка'],['drukarnia','Друкарня'],['plakat','Плакат'],['piksel','Піксель'],['klitynka','Клітинка'],['hazeta','Газета'],['zimiatyi','Зім’ятий папір'],['rvanyi','Рваний папір'],['kraft','Крафт'],['perhament','Пергамент'],['doshka','Крейдяна дошка'],['lon','Льон']];
 const LEVELS=['','Початківець','Знавець','Мовар'],GAP=[1,3,7,21,60];
-let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',lv:{},hist:{},unk:{},sum:null,anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
+let S={level:0,theme:'klitynka',points:0,streak:0,last:'',freeze:'',srs:{},dial:{},lit:[0,0],title:'',lv:{},hist:{},unk:{},sum:null,ws:{},times:[],anon:false,remind:false,updated:0},W=[],DL=[],bot='',sending=Promise.resolve();
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const day=(shift=0)=>new Date(Date.now()+shift*864e5).toLocaleDateString('en-CA',{timeZone:'Europe/Kyiv'});
 const dayNum=()=>Math.floor(Date.parse(day())/864e5);
@@ -26,15 +26,27 @@ function home(){
  if(!S.level)return screen(el('h1','Питомі слова'),card(el('p','Спершу короткий тест: 12 запитань. Складність підлаштовується під твої відповіді.')),btn('Почати тест',test,'main'),btn('Пропустити й обрати рівень',()=>choose(1)),btn('Тема оформлення',themes));
  const due=W.filter(w=>S.srs[w[0]]&&S.srs[w[0]].due<=dayNum()).length,alive=S.last>=day(-1);
  screen(el('h1','Питомі слова'),S.title&&row('Статус',S.title),row('Рівень',LEVELS[S.level]),row('Страйк',(alive?S.streak:0)+' дн.'),row('Очки',S.points),row('Вивчено слів',Object.values(S.srs).filter(x=>x.b>=3).length+' з '+W.length),
-  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Покращити гру',tickets),btn('Налаштування',settings))}
+  btn(due?`Грати · на повторення ${due}`:'Грати',()=>play(),'main'),btn('Дуель із другом',()=>play({duel:true})),btn('Діалекти',dialects),btn('Моя статистика',stats),btn('Статуси',statuses),btn('Результати друзів',()=>board('week')),btn('Запропонувати слово',suggest),btn('Покращити гру',tickets),btn('Налаштування',settings),btn('Про гру',about))}
 function choose(n,score){S.level=S.level||n;screen(el('h2',score==null?'Обери рівень':`Тест: ${score} з 12`),card(el('p',score==null?'Рівень можна змінити будь-коли.':`Пропоную рівень «${LEVELS[n]}». Можна обрати інший.`)),...[1,2,3].map(k=>btn(LEVELS[k],()=>{S.level=k;save();home()},k===n?'main':'')))}
 
-function ask(w,label,done){
+// Прихований таймер: час на відповідь без урахування згорнутого застосунку, не більше 60 с.
+function stopwatch(){let sum=0,from=document.hidden?0:Date.now();const f=()=>{if(document.hidden){if(from)sum+=Date.now()-from;from=0}else if(!from)from=Date.now()};document.addEventListener('visibilitychange',f);
+ return()=>{document.removeEventListener('visibilitychange',f);return Math.min(60000,sum+(from?Date.now()-from:0))}}
+// «Довго» — відносно власного темпу: понад 1,6 медіани останніх 30 відповідей, але не менше 6 с.
+function slowLimit(){const a=[...S.times].sort((x,y)=>x-y);return a.length<5?10000:Math.max(6000,a[a.length>>1]*1.6)}
+// S.ws[ключ] = [показів, правильних, сумарний час, останній час, повільних, день, найкращий час правильної відповіді]
+function record(key,ok,ms){const slow=ms>slowLimit(),x=S.ws[key]||[0,0,0,0,0,0,0];S.ws[key]=[x[0]+1,x[1]+(ok?1:0),x[2]+ms,ms,x[4]+(slow?1:0),dayNum(),ok?Math.min(x[6]||ms,ms):x[6]];S.times=[...S.times,ms].slice(-30);return slow}
+const sec=ms=>(ms/1000).toFixed(1)+' с';
+function wordList(){const rows=Object.entries(S.ws).map(([k,x])=>({k,x,hard:(x[0]-x[1]+x[4]*.5)/x[0],avg:x[2]/x[0]})).sort((a,b)=>b.hard-a.hard||b.avg-a.avg);
+ screen(el('h2','Мої слова'),card(el('p',rows.length?`Слів: ${rows.length}. Спочатку найважчі.`:'Зіграй коло, і тут з’явиться статистика.')),...rows.slice(0,100).map(r=>btn(`${r.k.replace('d:','')} · ${r.x[1]}/${r.x[0]} · ${sec(r.avg)}`,()=>wordInfo(r.k))),btn('← Назад',stats),back())}
+function wordInfo(k){const x=S.ws[k],d=k.startsWith('d:'),name=k.replace('d:',''),w=(d?DL:W).find(v=>v[0]===name),p=!d&&S.srs[name];
+ screen(el('h2',name),w&&card(el('p',w[1])),row('Показів',x[0]),row('Правильно',`${x[1]} · ${Math.round(x[1]/x[0]*100)}%`),row('Середній час',sec(x[2]/x[0])),row('Останній час',sec(x[3])),row('Найшвидша правильна',x[6]?sec(x[6]):'—'),row('Довгих роздумів',x[4]),row('Востаннє',x[5]===dayNum()?'сьогодні':`${dayNum()-x[5]} дн. тому`),p&&row('Повтор',p.due<=dayNum()?'у черзі':`через ${p.due-dayNum()} дн.`),btn('← Назад',wordList),back())}
+function ask(w,label,done){const stop=stopwatch();
  const adj=x=>/(ий|ій)$/.test(x[0])&&x[0]!=='Вирій';
  let pool=W.filter(x=>x!==w&&adj(x)===adj(w));
  const opts=mix([w,...mix(pool).slice(0,3)]),list=el('div'),after=el('div');list.style.cssText=after.style.cssText='display:grid;gap:10px';
- for(const o of opts){const b=btn(o[1],()=>{const ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';
-   const next=done(ok);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2])),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest'})});list.append(b)}
+ for(const o of opts){const b=btn(o[1],()=>{const ms=stop(),ok=o===w;[...list.children].forEach((x,i)=>{x.disabled=true;if(opts[i]===w)x.className='ok'});if(!ok)b.className='no';
+   const next=done(ok,ms);after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',w[2])),btn('Далі',next,'main'));after.lastChild.scrollIntoView({block:'nearest'})});list.append(b)}
  screen(el('p',label),card(el('p','Що означає слово?'),el('h1',w[0])),list,after)}
 
 function test(){let lv=2,i=0,score=0,sum=0;const used=new Set();
@@ -71,7 +83,7 @@ function stats(){const m=summary(),prev=period(7,14),diff=(a,b,u)=>b==null||a==n
   row('Нових засвоєно за 7 днів',m.fresh+diff(m.fresh,prev[1]?prev[2]:null,'')),
   row('Точність за 7 днів',m.acc==null?'—':m.acc+'%'+diff(m.acc,pa,' п.')),
   row('Відповідей за 7 днів',m.week+diff(m.week,prev[1]||null,'')),
-  card(el('p','У дужках — зміна проти попередніх 7 днів.')),btn('Порівняти з друзями',compare,'main'),back())}
+  card(el('p','У дужках — зміна проти попередніх 7 днів.')),btn('Статистика по словах',wordList),btn('Порівняти з друзями',compare,'main'),back())}
 const METRICS=[['known','Потенційно знає слів',''],['fresh','Нових засвоєно за тиждень',''],['acc','Точність за тиждень','%'],['week','Відповідей за тиждень',''],['streak','Страйк',' дн.']];
 async function compare(){const list=el('div');list.style.cssText='display:grid;gap:10px';screen(el('h2','Я і друзі'),list,back());
  if(!init)return list.append(card(el('p','Порівняння працює в Telegram.')));
@@ -82,16 +94,17 @@ async function compare(){const list=el('div');list.style.cssText='display:grid;g
    list.append(card(el('b',label),el('p',`Ти: ${me[k]}${u} · друзі в середньому: ${avg}${u}`),el('p',`Найкращий із друзів: ${best.name}, ${best.sum[k]}${u}`),el('p',`Ти попереду ${below} з ${others.length}`)))}
   if(!list.children.length)list.append(card(el('p','Зіграй кілька кіл, щоб було що порівнювати.')))}
  catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
-function learn(w,ok){track(w,ok);S.lit=[S.lit[0]+(ok?1:0),S.lit[1]+1];retitle();const p=S.srs[w[0]]||{b:0};p.b=ok?Math.min(p.b+1,GAP.length):0;p.due=dayNum()+(ok?GAP[p.b-1]:1);S.srs[w[0]]=p}
+function learn(w,ok,ms=0){const slow=ms>0&&record(w[0],ok,ms);track(w,ok);S.lit=[S.lit[0]+(ok?1:0),S.lit[1]+1];retitle();const p=S.srs[w[0]]||{b:0};if(ok&&slow){p.b=Math.max(p.b,1);p.due=dayNum()+1}else{p.b=ok?Math.min(p.b+1,GAP.length):0;p.due=dayNum()+(ok?GAP[p.b-1]:1)}S.srs[w[0]]=p}
 function streak(){const t=day();if(S.last===t)return;const week=Math.floor((dayNum()+3)/7);
  if(S.last===day(-1))S.streak++;else if(S.last===day(-2)&&S.freeze!==String(week)){S.streak++;S.freeze=String(week)}else S.streak=1;S.last=t}
 
 function play({duel=false,join=null}={}){
+ const log=[];
  const words=join?join.words.map(n=>W.find(w=>w[0]===n)).filter(Boolean):pick(duel?10:C.round);let i=0,c=0,ms=0;const missed=[];
  if(!words.length)return home();
- (function step(){const t0=Date.now();ask(words[i],`${join?'Дуель':'Коло'} · ${i+1} з ${words.length}`,ok=>{ms+=Date.now()-t0;if(ok)c++;else missed.push(words[i][0]);learn(words[i],ok);save();return()=>++i<words.length?step():end()})})();
+ (function step(){const t0=Date.now();ask(words[i],`${join?'Дуель':'Коло'} · ${i+1} з ${words.length}`,(ok,took)=>{ms+=Date.now()-t0;log.push([words[i][0],ok?1:0,took]);if(ok)c++;else missed.push(words[i][0]);learn(words[i],ok,took);save();return()=>++i<words.length?step():end()})})();
  function end(){S.points+=c;streak();save();
-  if(init)sending=api('score',{correct:c,total:words.length}).catch(()=>{});
+  if(init)sending=api('score',{correct:c,total:words.length,log}).catch(()=>{});
   const info=el('div');info.style.cssText='display:grid;gap:10px';
   screen(el('h1',`${c} з ${words.length}`),card(el('p',`Час: ${Math.round(ms/1000)} с · страйк: ${S.streak} дн.`),el('p',missed.length?'Повторимо: '+missed.join(', '):'Без помилок.')),info,btn('Ще коло',()=>play(),'main'),back());
   if(!init){if(duel)info.append(card(el('p','Дуелі працюють у Telegram.')));return}
@@ -118,8 +131,8 @@ function dialRound(only){const gs=only?[only]:groups(),per=only?10:4;
  const list=mix(gs.flatMap(g=>mix(DL.filter(x=>x[3]===g)).slice(0,per)));let i=0,c=0;const now={};
  (function step(){const w=list[i],rev=i%2===1,seen=new Set([w[2]]);
   const others=mix(DL.filter(x=>x!==w)).filter(x=>!seen.has(x[2])&&seen.add(x[2])).slice(0,3),opts=mix([w,...others]);
-  const box=el('div'),after=el('div');box.style.cssText=after.style.cssText='display:grid;gap:10px';
-  for(const o of opts){const b=btn(rev?o[0]:o[1],()=>{const ok=o===w;[...box.children].forEach((x,k)=>{x.disabled=true;if(opts[k]===w)x.className='ok'});if(!ok)b.className='no';
+  const stop=stopwatch(),box=el('div'),after=el('div');box.style.cssText=after.style.cssText='display:grid;gap:10px';
+  for(const o of opts){const b=btn(rev?o[0]:o[1],()=>{const ms=stop(),ok=o===w;record('d:'+w[0],ok,ms);[...box.children].forEach((x,k)=>{x.disabled=true;if(opts[k]===w)x.className='ok'});if(!ok)b.className='no';
     const t=S.dial[w[3]]||[0,0];S.dial[w[3]]=[t[0]+(ok?1:0),t[1]+1];retitle();const n=now[w[3]]||[0,0];now[w[3]]=[n[0]+(ok?1:0),n[1]+1];if(ok)c++;save();
     after.append(card(el('b',`${w[0]} — ${w[1]}`),el('p',`${w[3]} говірки`)),btn('Далі',()=>++i<list.length?step():end(),'main'));after.lastChild.scrollIntoView({block:'nearest'})});box.append(b)}
   screen(el('p',`Діалекти · ${i+1} з ${list.length}`),card(el('p',rev?'Яким діалектним словом це назвуть?':`Що означає слово? (${w[3].toLowerCase()})`),el('h1',rev?w[2]:w[0])),box,after,back())})();
@@ -135,6 +148,17 @@ async function myTickets(){const list=el('div');list.style.cssText='display:grid
  try{const r=await api('ticket/list');if(!r.tickets.length)list.append(card(el('p','Тікетів ще немає.')));
   for(const t of r.tickets)list.append(card(el('b',`#${t.id} ${TYPES[t.type]}${t.word?' «'+t.word+'»':''} · ${STATUS[t.status]}`),el('p',t.text),el('p',t.note||'')))}
  catch(e){list.append(card(el('p','Не вдалося завантажити.')))}}
+const AMOUNTS=[25,50,100,250];
+function donate(){const msg=el('p','Донат добровільний і нічого не відкриває: гра безкоштовна. Оплата зірками Telegram.');
+ screen(el('h2','Підтримати'),card(msg),...AMOUNTS.map(a=>btn(`${a} ⭐`,async()=>{if(!init||!T.openInvoice||!T.isVersionAtLeast('6.1'))return msg.textContent='Донат працює в Telegram (онови застосунок).';
+  try{const r=await api('donate',{amount:a});T.openInvoice(r.link,st=>{if(st==='paid')msg.textContent='Отримано. Дякую.';else if(st==='failed')msg.textContent='Оплата не пройшла.'})}catch(e){msg.textContent='Не вдалося створити рахунок.'}})),btn('← Назад',about),back())}
+function about(){const block=(h,...l)=>card(el('b',h),...l.map(t=>el('p',t)));
+ screen(el('h2','Про гру'),block('Питомі слова',`Гра на знання питомих українських слів і діалектів. У базі ${W.length} слів і ${DL.length} діалектних.`),
+  block('Можливості','Тест рівня, щоденні кола, повторення з інтервалами, страйки й нагадування.','Дуелі та рейтинг друзів, статуси, діалектні режими.','Статистика по кожному слову, швидкість відповіді (прихований лічильник), порівняння з друзями.','Пропозиції слів, тікети покращень, 16 оформлень.'),
+  block('Технології','Telegram Mini App і Bot API, чистий JavaScript, HTML, CSS.','Cloudflare Workers і база D1.'),
+  block('Дані','Зберігаються імʼя з Telegram, прогрес, статистика відповідей і твої тікети. Анонімний режим ховає імʼя від інших.'),
+  block('Автор','Денис Чернобаєв · Bona Idea'),
+  btn('bonaidea.pro',()=>T&&T.openLink?T.openLink('https://bonaidea.pro'):window.open('https://bonaidea.pro','_blank')),btn('Підтримати ⭐',donate,'main'),back())}
 function suggest(){const i=el('input');i.placeholder='Слово';i.maxLength=30;i.setAttribute('aria-label','Нове слово');const msg=el('p','Напиши лише слово. Опис додамо після перевірки.');
  screen(el('h2','Запропонувати слово'),card(msg),i,btn('Надіслати',async()=>{const w=i.value.trim();if(!init)return msg.textContent='Пропозиції приймаються в Telegram.';
   if(W.some(x=>x[0].toLowerCase()===w.toLowerCase()))return msg.textContent='Таке слово вже є в грі.';

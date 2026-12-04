@@ -1,5 +1,5 @@
 // «Питомі слова» — Telegram Mini App + бот. Cloudflare Workers + D1.
-const VERSION = '1.3.0';
+const VERSION = '1.5.0';
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -39,6 +39,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS results (duel TEXT, user_id INTEGER, correct INTEGER, ms INTEGER, PRIMARY KEY (duel, user_id))',
   'CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT UNIQUE, user_id INTEGER, created INTEGER, status TEXT DEFAULT \'new\', meaning TEXT, example TEXT, level INTEGER DEFAULT 2)',
   'CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, word TEXT DEFAULT \'\', text TEXT, status TEXT DEFAULT \'open\', note TEXT, created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS wordstats (word TEXT PRIMARY KEY, n INTEGER DEFAULT 0, ok INTEGER DEFAULT 0, ms INTEGER DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS donations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, charge TEXT UNIQUE, created INTEGER, refunded INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)'
 ];
 let ready = null;
@@ -50,7 +52,7 @@ async function setup(env) {
   const saved = row ? JSON.parse(row.v) : null;
   if (saved && saved.key === key) return saved.bot;
   const me = await tg(env, 'getMe', {});
-  const wh = await tg(env, 'setWebhook', { url: env.APP_URL + '/bot', secret_token: await whSecret(env), allowed_updates: ['message', 'callback_query'] });
+  const wh = await tg(env, 'setWebhook', { url: env.APP_URL + '/bot', secret_token: await whSecret(env), allowed_updates: ['message', 'callback_query', 'pre_checkout_query'] });
   if (!me.ok || !wh.ok) throw new Error('telegram setup failed');
   await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Грати', web_app: { url: env.APP_URL } } });
   await env.DB.prepare("INSERT OR REPLACE INTO meta(k, v) VALUES('setup', ?)").bind(JSON.stringify({ key, bot: me.result.username })).run();
@@ -111,12 +113,17 @@ async function adminTickets(env, text, say) {
     const rows = (await env.DB.prepare("SELECT id, type, word, text FROM tickets WHERE status='open' ORDER BY id DESC LIMIT 15").all()).results;
     return say(rows.length ? rows.map(t => `#${t.id} ${TYPES[t.type]}${t.word ? ' «' + t.word + '»' : ''}: ${t.text.slice(0, 160)}`).join('\n\n') + '\n\n/done id · /later id · /reject id (можна з приміткою)' : 'Відкритих тікетів немає.');
   }
+  if (text === '/words') {
+    const rows = (await env.DB.prepare('SELECT word, n, ok, ms FROM wordstats ORDER BY CAST(ok AS REAL)/n, ms/n DESC LIMIT 15').all()).results;
+    return say(rows.length ? 'Найважчі слова:\n' + rows.map(r => `${r.word}: ${r.ok}/${r.n}, ${(r.ms / r.n / 1000).toFixed(1)} с`).join('\n') : 'Даних ще немає.');
+  }
   if (text === '/analyze') return say((await analyze(env)).join('\n') || 'Критичної маси немає.');
   if (text === '/reset') { await setMeta(env, 'config', JSON.stringify(DEFAULTS)); return say('Автоматичні зміни скасовано.'); }
   const m = /^\/(done|later|reject|open) (\d+)(?: ([\s\S]{1,300}))?$/.exec(text);
   if (m) return say(await setStatus(env, Number(m[2]), m[1] === 'reject' ? 'rejected' : m[1], m[3]) ? 'Збережено.' : 'Немає такого тікета.');
   return null;
 }
+const AMOUNTS = [25, 50, 100, 250];
 const befriend = (env, a, b) => [[a, b], [b, a]].map(p => env.DB.prepare('INSERT OR IGNORE INTO friends(a, b) VALUES(?, ?)').bind(...p));
 
 async function touch(env, user, sp, initData) {
@@ -129,7 +136,7 @@ async function touch(env, user, sp, initData) {
 }
 const bad = (error, status = 400) => json({ ok: false, error }, status);
 async function api(path, req, env, bot) {
-  const text = await req.text(); if (text.length > 120000) return bad('size', 413);
+  const text = await req.text(); if (text.length > 450000) return bad('size', 413);
   let b; try { b = JSON.parse(text); } catch (e) { return bad('json'); }
   const v = await verifyInitData(b && b.initData, env.BOT_TOKEN); if (!v) return bad('auth', 401);
   await touch(env, v.user, v.start_param || String(b.sp || ''), b.initData);
@@ -140,14 +147,17 @@ async function api(path, req, env, bot) {
     return json({ ok: true, bot, config: await getConfig(env), state: u.state, words: words.map(w => [w.word, w.meaning, w.example, w.level]) });
   }
   if (path === 'state') {
-    if (typeof b.state !== 'string' || b.state.length > 100000) return bad('state');
+    if (typeof b.state !== 'string' || b.state.length > 400000) return bad('state');
     await db('UPDATE users SET state=?, anon=?, remind=?, last_day=?, streak=? WHERE id=?', b.state, b.anon ? 1 : 0, b.remind ? 1 : 0, /^\d{4}-\d\d-\d\d$/.test(b.last) ? b.last : null, int(b.streak, 0, 100000) ? b.streak : 0, id).run();
     return json({ ok: true });
   }
   if (path === 'score') {
     if (!int(b.total, 1, 14) || !int(b.correct, 0, b.total)) return bad('score');
     const w = weekKey();
-    await db('UPDATE users SET points=points+?1, week_points=CASE WHEN week=?2 THEN week_points+?1 ELSE ?1 END, week=?2, last_round=?3 WHERE id=?4 AND last_round<?3-5000', b.correct, w, now, id).run();
+    const upd = await db('UPDATE users SET points=points+?1, week_points=CASE WHEN week=?2 THEN week_points+?1 ELSE ?1 END, week=?2, last_round=?3 WHERE id=?4 AND last_round<?3-5000', b.correct, w, now, id).run();
+    // Загальна статистика слів (без прив'язки до людини) — лише для зарахованих кіл.
+    const log = (Array.isArray(b.log) ? b.log.slice(0, 14) : []).filter(x => Array.isArray(x) && typeof x[0] === 'string' && x[0].length >= 2 && x[0].length <= 40 && int(x[1], 0, 1) && int(x[2], 0, 60000));
+    if (upd.meta.changes && log.length) await env.DB.batch(log.map(x => db('INSERT INTO wordstats(word, n, ok, ms) VALUES(?1, 1, ?2, ?3) ON CONFLICT(word) DO UPDATE SET n=n+1, ok=ok+?2, ms=ms+?3', ...x)));
     return json({ ok: true });
   }
   if (path === 'leaderboard') {
@@ -173,6 +183,11 @@ async function api(path, req, env, bot) {
     return json({ ok: true });
   }
   if (path === 'ticket/list') return json({ ok: true, tickets: (await db('SELECT id, type, word, text, status, note FROM tickets WHERE user_id=? ORDER BY id DESC LIMIT 20', id).all()).results });
+  if (path === 'donate') {
+    if (!AMOUNTS.includes(b.amount)) return bad('amount');
+    const r = await tg(env, 'createInvoiceLink', { title: 'Підтримка гри', description: 'Добровільний донат на «Питомі слова».', payload: 'donate:' + b.amount, provider_token: '', currency: 'XTR', prices: [{ label: 'Донат', amount: b.amount }] });
+    return r.ok ? json({ ok: true, link: r.result }) : bad('invoice', 502);
+  }
   const result = d => db('INSERT OR IGNORE INTO results(duel, user_id, correct, ms) VALUES(?, ?, ?, ?)', d, id, b.correct, b.ms);
   if (path === 'duel/create') {
     if (!Array.isArray(b.words) || !int(b.words.length, 1, 10) || !b.words.every(w => typeof w === 'string' && w.length <= 40) || !int(b.correct, 0, b.words.length) || !int(b.ms, 1000, 36e5)) return bad('duel');
@@ -206,9 +221,26 @@ async function api(path, req, env, bot) {
 }
 const playKb = (url, text = 'Грати') => ({ inline_keyboard: [[{ text, web_app: { url } }]] });
 async function botUpdate(env, up) {
+  const pq = up.pre_checkout_query;
+  if (pq) { const ok = pq.currency === 'XTR' && AMOUNTS.includes(pq.total_amount) && pq.invoice_payload === 'donate:' + pq.total_amount; return tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: pq.id, ok, ...(ok ? {} : { error_message: 'Рахунок недійсний. Створи новий у грі.' }) }); }
   const msg = up.message; if (!msg || !msg.from || !msg.chat || msg.chat.type !== 'private') return;
   const text = String(msg.text || ''), say = (t, extra = {}) => tg(env, 'sendMessage', { chat_id: msg.chat.id, text: t, ...extra });
+  const pay = msg.successful_payment;
+  if (pay) {
+    const r = await env.DB.prepare('INSERT OR IGNORE INTO donations(user_id, amount, charge, created) VALUES(?, ?, ?, ?)').bind(msg.from.id, pay.total_amount, pay.telegram_payment_charge_id, Date.now()).run();
+    if (!r.meta.changes) return;
+    for (const a of admins(env)) await tg(env, 'sendMessage', { chat_id: a, text: `Донат #${r.meta.last_row_id}: ${pay.total_amount} ⭐ від ${msg.from.first_name || msg.from.id}. Повернути: /refund ${r.meta.last_row_id}` });
+    return say(`Отримано ${pay.total_amount} ⭐. Дякую за підтримку.`);
+  }
+  if (text === '/paysupport' || text === '/terms') return say('Донат добровільний і не дає переваг у грі. Щоб повернути зірки, створи тікет «Щось не працює» в грі («Покращити гру») із датою й сумою.');
   if (admins(env).includes(String(msg.from.id))) {
+    const rf = /^\/refund (\d+)$/.exec(text);
+    if (rf) {
+      const d = await env.DB.prepare('SELECT * FROM donations WHERE id=? AND refunded=0').bind(Number(rf[1])).first(); if (!d) return say('Немає такого донату.');
+      const x = await tg(env, 'refundStarPayment', { user_id: d.user_id, telegram_payment_charge_id: d.charge });
+      if (x.ok) await env.DB.prepare('UPDATE donations SET refunded=1 WHERE id=?').bind(d.id).run();
+      return say(x.ok ? 'Повернено.' : 'Не вдалося повернути.');
+    }
     const done = await adminTickets(env, text, say); if (done) return done;
     let m = /^\/add (\d+) ([^|]+)\|([^|]+?)(?:\|\s*([123]))?\s*$/s.exec(text);
     if (m) {

@@ -78,6 +78,16 @@ try:
         assert post('/api/ticket/list',{'initData':init(2)})['tickets'][0]['status']=='later'
         a.reload();a.get_by_role('button',name='Покращити гру').click();a.get_by_role('button',name='Мої тікети').click();a.wait_for_selector('text=виконано');a.screenshot(path='/tmp/tk.png')
         a.get_by_role('button',name='← На головну').click();assert a.evaluate("pick().length")==8
+        r=a.evaluate("(()=>{S.times=Array(10).fill(2000);const w=W[W.length-1];delete S.srs[w[0]];delete S.ws[w[0]];learn(w,true,30000);const s=[S.srs[w[0]].due-dayNum(),S.ws[w[0]][4]];learn(w,true,1500);return [...s,S.srs[w[0]].b]})()");assert r==[1,1,2],r
+        a.get_by_role('button',name='Моя статистика').click();a.get_by_role('button',name='Статистика по словах').click();a.locator('#app button').first.click();assert 'Середній час' in a.inner_text('#app');a.screenshot(path='/tmp/word.png')
+        n=len(sent);cmd('/words');assert 'Найважчі' in sent[-1][1]['text'],sent[n:]
+        a.reload();a.get_by_role('button',name='Про гру').click();assert 'Денис' in a.inner_text('#app');a.screenshot(path='/tmp/about.png',full_page=True)
+        post('/api/donate',{'initData':init(2),'amount':50});assert any('createInvoiceLink' in m[0] for m in sent),sent[-3:]
+        assert post('/api/donate',{'initData':init(2),'amount':7})==400
+        hook=lambda u:post('/bot',u,{'x-telegram-bot-api-secret-token':sec})
+        hook({'pre_checkout_query':{'id':'q','currency':'XTR','total_amount':50,'invoice_payload':'donate:50','from':{'id':2}}});assert sent[-1][1]['ok'] is True
+        hook({'message':{'from':{'id':2},'chat':{'id':2,'type':'private'},'successful_payment':{'total_amount':50,'telegram_payment_charge_id':'c1'}}})
+        cmd('/refund 1');assert any('refundStarPayment' in m[0] for m in sent)
         assert not errs,errs;print('OK')
 finally:
     os.killpg(w.pid,signal.SIGKILL);os.remove('.dev.vars')
