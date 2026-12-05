@@ -5,7 +5,7 @@ body, button, input { font-family: var(--font); }
 #app, #game, #pad, #hud, #screen { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #app { position: fixed; inset: 0; }
 #game { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-#game canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+#game canvas { image-rendering: auto; }
 
 /* HUD */
 #hud { position: absolute; inset: 0; pointer-events: none; }
@@ -72,3 +72,12 @@ input.code-in { font-size: 22px; letter-spacing: 6px; width: 7em; text-align: ce
 #rotate .phone { width: 46px; height: 80px; border: 4px solid var(--ink); border-radius: 8px; animation: rot 1.6s ease-in-out infinite; }
 @keyframes rot { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+
+.combo { position: absolute; top: 24%; font-size: clamp(14px, 3.4vw, 28px); color: #fff; text-shadow: 3px 3px 0 #000, 0 0 12px rgba(255,140,40,.8); opacity: 0; transform: scale(.6) rotate(-6deg); transition: opacity .12s, transform .12s; }
+.combo small { display: block; font-size: .45em; color: var(--gold); margin-top: 4px; }
+.combo.p1c { left: 6%; } .combo.p2c { right: 6%; text-align: right; transform: scale(.6) rotate(6deg); }
+.combo.on { opacity: 1; transform: scale(1) rotate(-4deg); } .combo.p2c.on { transform: scale(1) rotate(4deg); }
+.quip { position: absolute; left: 50%; bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px)); transform: translate(-50%, 10px); max-width: min(70vw, 560px); text-align: center; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-weight: 800; font-size: clamp(12px, 2.3vw, 17px); color: #fff; background: rgba(10,6,18,.72); border: 2px solid rgba(255,207,63,.7); border-radius: 12px; padding: 7px 14px; opacity: 0; transition: opacity .2s, transform .2s; }
+.quip::before { content: "🎙 "; }
+.quip.on { opacity: 1; transform: translate(-50%, 0); }
+html.touch .quip { bottom: auto; top: max(84px, calc(env(safe-area-inset-top) + 78px)); }

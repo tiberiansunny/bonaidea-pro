@@ -50,10 +50,11 @@ export class AIController {
 
     // finish the dizzy opponent
     if (s.phase === 'FINISH' && op.state === 'DIZZY') {
-      if (dist > def.fatality.range - 20) return fwd;
+      const fin = def.finishers[Math.floor(this.rand() * def.finishers.length)]!;
+      if (dist > fin.range - 30) return fwd;
       if (this.difficulty !== 'easy' && this.rand() < 0.6) {
-        this.plan = def.fatality.motion.map((t) => (t === 'F' ? fwd : t === 'B' ? back : t === 'D' ? Btn.DOWN : t === 'U' ? Btn.UP : 0));
-        this.plan.push((this.plan[this.plan.length - 1] ?? 0) | def.fatality.button, 0, 0);
+        this.plan = fin.motion.map((t) => (t === 'F' ? fwd : t === 'B' ? back : t === 'D' ? Btn.DOWN : t === 'DF' ? Btn.DOWN | fwd : t === 'U' ? Btn.UP : 0));
+        this.plan.push((this.plan[this.plan.length - 1] ?? 0) | fin.button, 0, 0);
         return this.plan.shift()!;
       }
       return Btn.LP;
@@ -69,9 +70,9 @@ export class AIController {
       return this.holdFor(Btn.BLK | (low ? Btn.DOWN : 0), 14);
     }
 
-    // anti-air
+    // anti-air: uppercut, or the Rising Flame reversal
     if (seen.opAir && seen.dist < 130 && this.rand() < this.p.antiAir) {
-      this.plan = [Btn.DOWN, Btn.DOWN | Btn.HP, 0];
+      this.plan = me.charId === 'pyro' && this.rand() < 0.5 ? [Btn.DOWN | Btn.SP, 0] : [Btn.DOWN, Btn.DOWN | Btn.HP, 0];
       return this.plan.shift()!;
     }
 
@@ -85,6 +86,7 @@ export class AIController {
     }
     if (dist > 110) {
       if (r < this.p.special * 0.5) { this.cooldown = 40; return this.press(Btn.SP | fwd); } // dash
+      if (me.charId === 'frost' && dist > 130 && dist < 200 && r < this.p.special) { this.cooldown = 45; return this.press(Btn.SP | Btn.DOWN); } // ice spike
       if (r < this.p.aggression) return this.holdFor(fwd, 8);
       if (r < this.p.aggression + 0.1) { this.cooldown = 25; return Btn.UP | fwd; }
       return this.holdFor(back, 6);
@@ -95,7 +97,12 @@ export class AIController {
       const opts: InputBits[] = [Btn.LP, Btn.LK, Btn.HP, Btn.HK, Btn.DOWN | Btn.LK, Btn.DOWN | Btn.HP];
       if (dist < 70) opts.push(fwd | Btn.LP); // throw
       const pick = opts[Math.floor(this.rand() * opts.length)]!;
-      if (pick === Btn.LP && this.difficulty === 'hard') { this.plan = [Btn.LP, 0, 0, 0, 0, Btn.SP, 0]; return this.plan.shift()!; }
+      if (this.difficulty !== 'easy' && this.rand() < (this.difficulty === 'hard' ? 0.5 : 0.25)) {
+        // chain combo: LP → HP → HK (→ special on hard)
+        this.plan = [Btn.LP, 0, 0, 0, 0, Btn.HP, 0, 0, 0, 0, 0, 0, 0, 0, Btn.HK, 0];
+        if (this.difficulty === 'hard') this.plan.push(0, 0, 0, 0, 0, 0, 0, 0, 0, Btn.SP, 0);
+        return this.plan.shift()!;
+      }
       return this.press(pick);
     }
     if (r < this.p.aggression + 0.15) return this.holdFor(Btn.BLK, 12);

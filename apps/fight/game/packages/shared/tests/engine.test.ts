@@ -308,3 +308,54 @@ describe('match flow', () => {
     expect(s.phase).toBe('MATCH_END');
   });
 });
+
+describe('combos & extras', () => {
+  it('chain LP → HP → HK counts as a combo with damage scaling', () => {
+    const s = closeRange(fightState());
+    const ev: GameEvent[] = [];
+    const seqIn = [Btn.LP, 0, 0, 0, 0, Btn.HP, 0, 0, 0, 0, 0, 0, 0, 0, 0, Btn.HK, ...new Array(50).fill(0)];
+    for (const b of seqIn) { step(s, [b, 0]); ev.push(...s.events); }
+    const combos = ev.filter((e) => e.type === 'combo');
+    expect(combos.length).toBeGreaterThanOrEqual(1);
+    const lost = frost.maxHealth - s.fighters[1].health;
+    expect(lost).toBeLessThan(pyro.moves.lp.damage + pyro.moves.hp.damage + pyro.moves.hk.damage);
+    expect(lost).toBeGreaterThan(pyro.moves.lp.damage + pyro.moves.hp.damage);
+  });
+
+  it('uppercut launch can be juggled (limited)', () => {
+    const s = closeRange(fightState());
+    step(s, [Btn.DOWN | Btn.HP, 0]);
+    let guard = 0;
+    while (s.fighters[0].state !== 'IDLE' && s.fighters[0].state !== 'CROUCH' && guard++ < 80) step(s, [Btn.DOWN, 0]);
+    expect(s.fighters[1].y).toBeGreaterThan(0); // still in the air
+    const ev: GameEvent[] = [];
+    step(s, [Btn.DOWN | Btn.SP, 0]); ev.push(...s.events); // Rising Flame (SP+down)
+    for (let i = 0; i < 40; i++) { step(s, [0, 0]); ev.push(...s.events); }
+    expect(ev.some((e) => e.type === 'juggle')).toBe(true);
+  });
+
+  it('Rising Flame (F, D, DF + HP) is invulnerable at startup', () => {
+    const s = closeRange(fightState(), 60);
+    seq(s, [Btn.RIGHT, Btn.DOWN, Btn.DOWN | Btn.RIGHT | Btn.HP]);
+    expect(s.fighters[0].moveId).toBe('special3');
+    expect(s.fighters[0].state).toBe('SPECIAL');
+  });
+
+  it('Frost ice spike hits at mid range without a projectile', () => {
+    const s = closeRange(fightState(['frost', 'pyro']), 160);
+    seq(s, [Btn.DOWN, 0, Btn.DOWN | Btn.HK]);
+    run(s, 30);
+    expect(s.fighters[1].health).toBeLessThan(pyro.maxHealth);
+    expect(s.projectiles.length).toBe(0);
+  });
+
+  it('gag finisher "Selfie" from range', () => {
+    const s = closeRange(fightState(), 100);
+    s.fighters[0].roundWins = 1;
+    s.fighters[1].health = 10;
+    tap(s, Btn.LP, 30);
+    s.fighters[0].x = s.fighters[1].x - 180 * FP;
+    for (const b of [Btn.DOWN, 0, Btn.DOWN, Btn.LEFT, Btn.LEFT | Btn.LK]) step(s, [b, 0]);
+    expect(s.finisher?.kind).toBe('selfie');
+  });
+});

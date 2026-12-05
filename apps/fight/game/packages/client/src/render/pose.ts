@@ -51,6 +51,8 @@ const POSES = {
   dash: P({ hip: 70, lean: 38, fa: [95, 0], ba: [-40, 30], fl: [55, -60], bl: [-50, -20] }),
   slide: P({ hip: 22, lean: -40, fl: [95, 0], bl: [80, -60], fa: [-50, 20], ba: [-70, 20] }),
   hit: P({ lean: -22, head: -18, fa: [20, 60], ba: [-20, 50], fl: [10, -20], bl: [-28, -10] }),
+  rising: P({ hip: 80, lean: 4, fa: [178, 4], ba: [20, 80], fl: [60, -90], bl: [-10, -20], glow: 0.8 }),
+  stomp: P({ hip: 70, lean: 18, fa: [60, 30], ba: [70, 30], fl: [40, -70], bl: [-20, -10], glow: 0.6 }),
   frozen: P({ lean: -10, head: -10, fa: [40, 70], ba: [20, 70] }),
   // lying on the back: straight body, rotated +90° (head away from the opponent)
   down: P({ hip: 80, lean: 0, head: 6, fa: [25, 25], ba: [-15, 30], fl: [6, -8], bl: [-4, -14], body: 90 }),
@@ -113,6 +115,7 @@ function rawPose(f: FighterState): Pose {
         return t < s ? { ...blend(BASE, POSES.windup, clamp01(t / (s * 0.6))), glow: t / s } : blend(POSES.cast, BASE, clamp01((t - s) / 20));
       }
       if (id === 'special2') return strike(f, f.charId === 'frost' ? POSES.slide : POSES.dash);
+      if (id === 'special3') return f.charId === 'frost' ? strike(f, POSES.stomp) : (f.y > 0 ? POSES.rising : strike(f, POSES.crouch));
       return strike(f, POSES[id as keyof typeof POSES] as Pose ?? BASE);
     }
     case 'HITSTUN': return f.frozen ? POSES.frozen : blend(POSES.hit, BASE, clamp01(t / 18));

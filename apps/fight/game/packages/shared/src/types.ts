@@ -22,7 +22,8 @@ export type MoveId =
   | 'jumpKick'
   | 'throw'
   | 'special1'
-  | 'special2';
+  | 'special2'
+  | 'special3';
 
 export interface ProjectileData {
   speed: number; // FP per frame
@@ -51,10 +52,12 @@ export interface MoveData {
   throwRange?: number; // px, makes the move a throw
   projectile?: ProjectileData;
   dash?: { speed: number }; // FP per frame during active frames
+  invulnFrames?: number; // no hurtbox for the first N frames (reversal)
+  rise?: number; // vertical launch of the attacker at startup end (FP/frame)
 }
 
 export interface SpecialInput {
-  move: 'special1' | 'special2';
+  move: 'special1' | 'special2' | 'special3';
   motion: MotionToken[];
   button: PressButton;
 }
@@ -71,8 +74,11 @@ export interface FighterDef {
   hurtbox: { stand: Box; crouch: Box; air: Box };
   moves: Record<MoveId, MoveData>;
   specials: SpecialInput[];
-  fatality: { motion: MotionToken[]; button: PressButton; range: number; name: string };
+  finishers: FinisherDef[];
 }
+
+export type FinisherKind = 'burn' | 'shatter' | 'selfie' | 'kick';
+export interface FinisherDef { motion: MotionToken[]; button: PressButton; range: number; name: string; kind: FinisherKind }
 
 export type FighterStateId =
   | 'IDLE'
@@ -115,6 +121,9 @@ export interface FighterState {
   pressAge: number[]; // frames since press for each PRESS_BUTTONS entry (99 = none)
   prevBits: number;
   projectileOut: boolean;
+  comboHits: number; // consecutive hits taken without recovering
+  comboDamage: number;
+  juggle: number; // air re-hits during this knockdown
 }
 
 export interface ProjectileState {
@@ -142,7 +151,9 @@ export type GameEvent =
   | { type: 'ko'; loser: Slot | 'both' }
   | { type: 'timeUp' }
   | { type: 'finishHim'; loser: Slot }
-  | { type: 'fatality'; slot: Slot; name: string }
+  | { type: 'fatality'; slot: Slot; name: string; kind: FinisherKind }
+  | { type: 'combo'; attacker: Slot; hits: number; damage: number }
+  | { type: 'juggle'; attacker: Slot }
   | { type: 'roundEnd'; winner: Slot | 'draw' }
   | { type: 'matchEnd'; winner: Slot | 'draw'; fatality: boolean };
 
@@ -164,6 +175,7 @@ export interface MatchState {
   roundWinner: Slot | 'draw' | null;
   winner: Slot | 'draw' | null;
   fatality: boolean;
+  finisher: { slot: Slot; kind: FinisherKind; name: string } | null;
   rng: number; // deterministic LCG state (AI / cosmetics)
   config: MatchConfig;
   events: GameEvent[]; // emitted this tick only, excluded from hash

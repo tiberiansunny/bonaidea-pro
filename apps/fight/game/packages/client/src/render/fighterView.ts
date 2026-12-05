@@ -16,6 +16,7 @@ const SEG = { torso: 56, upperArm: 28, foreArm: 28, thigh: 40, shin: 40, head: 1
 const rad = (d: number) => (d * Math.PI) / 180;
 
 interface V { x: number; y: number }
+const xy = (v: V): [number, number] => [v.x, v.y];
 
 /** Atlas frames (optional): drop atlas.png/json per ASSETS_GUIDE.md and they replace the procedural body. */
 export interface AtlasInfo { key: string; anims: Record<string, { frames: number; fps?: number; loop?: boolean }>; scale?: number; originY?: number }
@@ -38,9 +39,16 @@ export class FighterView {
   hitFlash(): void { this.flash = 4; }
 
   /** worldToScreen: converts world px (x, feet y up) to screen coords. */
+  /** Optional render-only overrides (finisher animations); never touches the simulation. */
+  extra: { dx?: number; dy?: number; rot?: number; hidden?: boolean; charred?: number; iced?: boolean } = {};
+
   draw(f: FighterState, toScreen: (x: number, y: number) => V, scale: number, tick: number): void {
+    const ex = this.extra;
+    if (ex.hidden) { this.g.clear(); this.sprite?.setVisible(false); return; }
     const pose = poseFor(f);
-    const feet = toScreen(f.x / FP, f.y / FP);
+    if (ex.rot !== undefined) pose.body = ex.rot;
+    const feet0 = toScreen(f.x / FP, f.y / FP);
+    const feet = { x: feet0.x + (ex.dx ?? 0), y: feet0.y + (ex.dy ?? 0) };
     if (this.sprite && this.atlas) {
       this.g.clear();
       this.drawSprite(f, feet, scale);
@@ -64,152 +72,339 @@ export class FighterView {
     sp.setTint(f.frozen ? 0x9fdcff : this.flash-- > 0 ? 0xffffff : 0xffffff);
   }
 
+  private trail: { a: V[]; c: number }[] = [];
+
+  /**
+   * HQ procedural body: tapered, shaded volumes (outline → base → core shadow → highlight → warm rim light),
+   * layered costume, secondary motion (sash / coat tails / scarf follow velocity), strike trails.
+   */
   private drawProcedural(f: FighterState, p: Pose, feet: V, s: number, tick: number): void {
     const g = this.g;
     const L = this.look;
     const dir = f.facing;
     g.clear();
 
-    // shadow
-    const shadowY = feet.y + (f.y / FP) * s; // ground under fighter
-    g.fillStyle(0x000000, 0.35).fillEllipse(feet.x, shadowY + 2, 60 * s, 10 * s);
-
-    // forward kinematics in local space (x forward, y up), then rotate whole body & mirror
-    // whole-body rotation pivots around the pelvis so a falling/lying body stays centred on f.x
     const body = rad(p.body);
     const cosB = Math.cos(body), sinB = Math.sin(body);
     const pivotY = p.hip;
     const lying = Math.abs(p.body) > 1;
-    const restY = lying ? lerpN(p.hip, 9, Math.min(1, Math.abs(p.body) / 90)) : p.hip; // pelvis height once flat
-    let lift = 0; // set below so no body part ever sinks through the floor
+    const restY = lying ? lerpN(p.hip, 9, Math.min(1, Math.abs(p.body) / 90)) : p.hip;
+    let lift = 0;
     const rawPt = (x: number, y: number): V => {
       if (!lying) return { x: feet.x + x * dir * s, y: feet.y - y * s };
-      const lx = x, ly = y - pivotY;
-      const rx = lx * cosB - ly * sinB, ry = lx * sinB + ly * cosB;
+      const ly = y - pivotY;
+      const rx = x * cosB - ly * sinB, ry = x * sinB + ly * cosB;
       return { x: feet.x + rx * dir * s, y: feet.y - (ry + restY) * s };
     };
     const pt = (x: number, y: number): V => { const q = rawPt(x, y); return { x: q.x, y: q.y - lift }; };
+
+    // ── skeleton (local space: x forward, y up) ──
     const hip = { x: 0, y: p.hip };
     const lean = rad(p.lean);
-    const neck = { x: hip.x + Math.sin(lean) * SEG.torso, y: hip.y + Math.cos(lean) * SEG.torso };
-    const shoulder = { x: hip.x + Math.sin(lean) * (SEG.torso - 6), y: hip.y + Math.cos(lean) * (SEG.torso - 6) };
+    const up = { x: Math.sin(lean), y: Math.cos(lean) };
+    const neck = { x: hip.x + up.x * SEG.torso, y: hip.y + up.y * SEG.torso };
+    const shoulder = { x: hip.x + up.x * (SEG.torso - 7), y: hip.y + up.y * (SEG.torso - 7) };
     const limb = (root: V, a1: number, a2: number, l1: number, l2: number): [V, V] => {
       const t1 = rad(a1), t2 = rad(a1 + a2);
       const j = { x: root.x + Math.sin(t1) * l1, y: root.y - Math.cos(t1) * l1 };
-      const e = { x: j.x + Math.sin(t2) * l2, y: j.y - Math.cos(t2) * l2 };
-      return [j, e];
+      return [j, { x: j.x + Math.sin(t2) * l2, y: j.y - Math.cos(t2) * l2 }];
     };
-    // arms are measured from "down" relative to torso lean
-    const [bae, baw] = limb(shoulder, p.ba[0] + p.lean, p.ba[1], SEG.upperArm, SEG.foreArm);
-    const [fae, faw] = limb(shoulder, p.fa[0] + p.lean, p.fa[1], SEG.upperArm, SEG.foreArm);
-    const [blk, bla] = limb(hip, p.bl[0], p.bl[1], SEG.thigh, SEG.shin);
-    const [flk, fla] = limb(hip, p.fl[0], p.fl[1], SEG.thigh, SEG.shin);
+    const bsh = { x: shoulder.x - 5, y: shoulder.y }, fsh = { x: shoulder.x + 4, y: shoulder.y };
+    const [bae, baw] = limb(bsh, p.ba[0] + p.lean, p.ba[1], SEG.upperArm, SEG.foreArm);
+    const [fae, faw] = limb(fsh, p.fa[0] + p.lean, p.fa[1], SEG.upperArm, SEG.foreArm);
+    const bhip = { x: hip.x - 5, y: hip.y }, fhip = { x: hip.x + 5, y: hip.y };
+    const [blk, bla] = limb(bhip, p.bl[0], p.bl[1], SEG.thigh, SEG.shin);
+    const [flk, fla] = limb(fhip, p.fl[0], p.fl[1], SEG.thigh, SEG.shin);
+    const hd = rad(p.lean + p.head);
+    const headC = { x: neck.x + Math.sin(hd) * 14, y: neck.y + Math.cos(hd) * 14 };
     {
-      // floor collision for the drawn body (only when standing on the ground)
       const floorY = feet.y + (f.y / FP) * s;
-      const pad = 5 * s;
-      const pts = [fla, bla, flk, blk, faw, baw, hip, neck];
       let maxY = -Infinity;
-      for (const q of pts) maxY = Math.max(maxY, rawPt(q.x, q.y).y + pad);
+      for (const q of [fla, bla, flk, blk, faw, baw, hip, neck, headC]) maxY = Math.max(maxY, rawPt(q.x, q.y).y + 6 * s);
       if (lying || f.y === 0) lift = Math.max(0, maxY - floorY);
     }
 
-    const frozen = f.frozen;
+    // ── colour helpers ──
     const flashing = this.flash > 0;
     if (this.flash > 0) this.flash--;
-    const tint = (c: number) => (flashing ? 0xffffff : frozen ? mix(c, 0x9fdcff, 0.6) : c);
-    const seg = (a: V, b: V, w: number, c: number) => {
-      const A = pt(a.x, a.y), B = pt(b.x, b.y);
-      g.lineStyle((w + 4) * s, L.dark, 1).lineBetween(A.x, A.y, B.x, B.y);
-      g.lineStyle(w * s, tint(c), 1).lineBetween(A.x, A.y, B.x, B.y);
-      g.fillStyle(tint(c), 1).fillCircle(B.x, B.y, (w / 2) * s);
-    };
-    const back = (c: number) => mix(c, 0x000000, 0.28);
+    const frozen = f.frozen || !!this.extra.iced;
+    const char = this.extra.charred ?? 0;
+    const tint = (c: number) => (flashing ? mix(c, 0xffffff, 0.75) : frozen ? mix(c, 0xa8e4ff, 0.55) : char > 0 ? mix(c, 0x1a1210, char) : c);
+    const OUT = L.dark;
+    const shade = (c: number) => mix(tint(c), 0x0a0614, 0.45);
+    const hi = (c: number) => mix(tint(c), 0xffffff, 0.35);
+    const rim = frozen ? 0xd8f6ff : L.style === 'brawler' ? 0xffb35a : 0x9fe4ff;
+    const backDim = (c: number) => mix(c, 0x120a1c, 0.32);
 
-    // glow aura while charging / finisher
-    if (p.glow && p.glow > 0.05) {
-      const c = pt(shoulder.x, shoulder.y - 10);
-      g.fillStyle(L.glow, 0.18 * p.glow).fillCircle(c.x, c.y, (60 + Math.sin(tick / 3) * 6) * s);
-    }
-
-    // back limbs
-    seg(hip, blk, 14, back(L.pants));
-    seg(blk, bla, 12, back(L.pants));
-    this.foot(pt, bla, blk, s, back(L.style === 'hooded' ? 0x3a3a46 : 0x222222), tint);
-    seg(shoulder, bae, 11, back(L.style === 'hooded' ? L.top : L.skin));
-    seg(bae, baw, 10, back(L.skin));
-    this.fist(pt, baw, s, back(L.style === 'brawler' ? 0xeeeeee : L.skin), tint);
-
-    // torso
-    if (L.style === 'hooded') {
-      // long coat: trapezoid from shoulders to below hips
-      const c1 = pt(shoulder.x - 12, shoulder.y), c2 = pt(shoulder.x + 12, shoulder.y);
-      const c3 = pt(hip.x + 20 + Math.sin(lean) * -10, hip.y - 26), c4 = pt(hip.x - 22, hip.y - 26);
-      g.fillStyle(L.dark, 1).fillPoints([c1, c2, c3, c4].map((q) => new Phaser.Math.Vector2(q.x, q.y)), true);
-      const k = 2 * s;
-      g.fillStyle(tint(L.top), 1).fillPoints([
-        { x: c1.x, y: c1.y + k }, { x: c2.x, y: c2.y + k }, { x: c3.x, y: c3.y - k }, { x: c4.x, y: c4.y - k },
-      ].map((q) => new Phaser.Math.Vector2(q.x, q.y)), true);
-      seg(hip, neck, 6, L.accent); // coat seam / scarf line
-    } else {
-      seg(hip, neck, 26, L.top);
-      const belt1 = pt(hip.x - 12, hip.y + 2), belt2 = pt(hip.x + 12, hip.y + 2);
-      g.lineStyle(5 * s, tint(L.accent), 1).lineBetween(belt1.x, belt1.y, belt2.x, belt2.y);
-    }
-
-    // head
-    const hd = rad(p.lean + p.head);
-    const headC = { x: neck.x + Math.sin(hd) * 13, y: neck.y + Math.cos(hd) * 13 };
-    const H = pt(headC.x, headC.y);
-    g.fillStyle(L.dark, 1).fillCircle(H.x, H.y, (SEG.head + 2) * s);
-    g.fillStyle(tint(L.skin), 1).fillCircle(H.x, H.y, SEG.head * s);
-    const eye = pt(headC.x + 6, headC.y + 2);
-    if (L.style === 'hooded') {
-      // hood + scarf over mouth
-      g.fillStyle(tint(L.top), 1).slice(H.x, H.y, (SEG.head + 3) * s, rad(dir === 1 ? 110 : -110 + 180), rad(dir === 1 ? 300 : 300 - 180 + 0), false).fillPath();
-      g.fillStyle(tint(L.top), 1).fillCircle(H.x - dir * 4 * s, H.y - 4 * s, (SEG.head - 1) * s);
-      const sc = pt(headC.x + 3, headC.y - 6);
-      g.fillStyle(tint(L.accent), 1).fillRect(sc.x - 9 * s, sc.y - 3 * s, 18 * s, 6 * s);
-      g.fillStyle(0x0b1a2b, 1).fillRect(eye.x - 1.5 * s, eye.y - 1.5 * s, 3 * s, 3 * s);
-    } else {
-      // spiky flame-coloured hair + headband
-      for (let i = -2; i <= 2; i++) {
-        const base = pt(headC.x + i * 4 - 2, headC.y + 8);
-        const tip = pt(headC.x + i * 5 - 6, headC.y + 20 + (i % 2 === 0 ? 4 : 0));
-        g.fillStyle(tint(i % 2 === 0 ? L.accent : 0xd94f12), 1).fillTriangle(base.x - 4 * s, base.y, base.x + 4 * s, base.y, tip.x, tip.y);
+    // tapered capsule with cylindrical shading; light comes from above (screen up)
+    const vol = (A: V, B: V, rA: number, rB: number, c: number, opts: { outline?: boolean; rimOn?: boolean } = {}) => {
+      const a = pt(A.x, A.y), b = pt(B.x, B.y);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      let nx = -dy / len, ny = dx / len;
+      if (ny > 0) { nx = -nx; ny = -ny; } // n points to the lit (upper) side
+      const quad = (ra: number, rb: number, off: number, col: number, alpha: number) => {
+        const ox = nx * off, oy = ny * off;
+        g.fillStyle(col, alpha);
+        g.fillPoints([
+          new Phaser.Math.Vector2(a.x + nx * ra * s + ox, a.y + ny * ra * s + oy),
+          new Phaser.Math.Vector2(b.x + nx * rb * s + ox, b.y + ny * rb * s + oy),
+          new Phaser.Math.Vector2(b.x - nx * rb * s + ox, b.y - ny * rb * s + oy),
+          new Phaser.Math.Vector2(a.x - nx * ra * s + ox, a.y - ny * ra * s + oy),
+        ], true);
+        g.fillCircle(a.x + ox, a.y + oy, ra * s);
+        g.fillCircle(b.x + ox, b.y + oy, rb * s);
+      };
+      if (opts.outline !== false) quad(rA + 1.6, rB + 1.6, 0, OUT, 1);
+      quad(rA, rB, 0, tint(c), 1);
+      quad(rA * 0.55, rB * 0.55, -((rA + rB) / 2) * 0.42 * s, shade(c), 0.55);
+      quad(rA * 0.28, rB * 0.28, ((rA + rB) / 2) * 0.45 * s, hi(c), 0.55);
+      if (opts.rimOn) {
+        // warm/cold rim on the side facing away from the camera light (backlight from braziers)
+        const ox = -nx * ((rA + rB) / 2) * 0.85 * s, oy = -ny * ((rA + rB) / 2) * 0.85 * s;
+        g.lineStyle(1.4 * s, rim, 0.55).lineBetween(a.x + ox, a.y + oy, b.x + ox, b.y + oy);
       }
-      const hb1 = pt(headC.x - 11, headC.y + 4), hb2 = pt(headC.x + 11, headC.y + 4);
-      g.lineStyle(3 * s, tint(0xc8261a), 1).lineBetween(hb1.x, hb1.y, hb2.x, hb2.y);
-      g.fillStyle(0x111111, 1).fillRect(eye.x - 1.5 * s, eye.y - 1.5 * s, 3 * s, 3 * s);
+    };
+    const disc = (C: V, r: number, c: number) => {
+      const q = pt(C.x, C.y);
+      g.fillStyle(OUT, 1).fillCircle(q.x, q.y, (r + 1.6) * s);
+      g.fillStyle(tint(c), 1).fillCircle(q.x, q.y, r * s);
+      g.fillStyle(shade(c), 0.5).fillCircle(q.x - dir * r * 0.25 * s, q.y + r * 0.3 * s, r * 0.6 * s);
+      g.fillStyle(hi(c), 0.55).fillCircle(q.x + dir * r * 0.2 * s, q.y - r * 0.35 * s, r * 0.32 * s);
+    };
+    const poly = (pts: V[], c: number, outline = true, alpha = 1) => {
+      const v = pts.map((q) => { const w = pt(q.x, q.y); return new Phaser.Math.Vector2(w.x, w.y); });
+      if (outline) g.lineStyle(3 * s, OUT, 1).strokePoints(v, true, true);
+      g.fillStyle(c, alpha).fillPoints(v, true);
+    };
+    const along = (o: V, u: V, a: number, side: number) => ({ x: o.x + u.x * a + u.y * side, y: o.y + u.y * a - u.x * side });
+
+    // ── ground shadow (soft, two layers) ──
+    const floorY = feet.y + (f.y / FP) * s;
+    const height = f.y / FP;
+    const sw = (lying ? 120 : 64) * s * (1 - Math.min(0.5, height / 400));
+    const shx = lying ? feet.x - dir * 40 * s : feet.x;
+    g.fillStyle(0x000000, 0.22).fillEllipse(shx, floorY + 3, sw * 1.3, 14 * s);
+    g.fillStyle(0x000000, 0.35).fillEllipse(shx, floorY + 3, sw * 0.8, 9 * s);
+
+    // ── aura (charge / finisher / frozen) ──
+    if ((p.glow ?? 0) > 0.05 || frozen) {
+      const q = pt(shoulder.x, shoulder.y - 12);
+      const k = frozen ? 0.6 : p.glow!;
+      for (let i = 3; i >= 1; i--) g.fillStyle(frozen ? 0xa8e4ff : L.glow, 0.07 * k * i).fillCircle(q.x, q.y, (40 + i * 18 + Math.sin(tick / 3) * 4) * s);
     }
+
+    // ── strike trail (active frames) ──
+    const m = f.moveId;
+    if ((f.state === 'ATTACK' || f.state === 'SPECIAL') && m && m !== 'throw' && m !== 'special1') {
+      const kick = m === 'lk' || m === 'hk' || m === 'sweep' || m === 'jumpKick' || (m === 'special2' && f.charId === 'frost');
+      const tip = kick ? fla : faw;
+      const P = pt(tip.x, tip.y);
+      const tr = this.trail[0] ?? (this.trail[0] = { a: [], c: L.glow });
+      tr.a.push(P);
+      if (tr.a.length > 6) tr.a.shift();
+      for (let i = 1; i < tr.a.length; i++) {
+        const A = tr.a[i - 1]!, B = tr.a[i]!;
+        g.lineStyle((3 + i * 2) * s, L.glow, 0.08 + i * 0.07).lineBetween(A.x, A.y, B.x, B.y);
+      }
+    } else if (this.trail[0]) this.trail[0].a.length = 0;
+
+    const secondary = Math.max(-1, Math.min(1, -f.vx / 900)) * dir; // cloth lags behind movement
+    const sway = Math.sin(tick / 7) * 3;
+
+    // ── BACK LAYER: cloth tails, back leg, back arm ──
+    if (L.style === 'hooded') {
+      // coat tails behind the legs
+      const w = { x: hip.x, y: hip.y - 4 };
+      const tailLen = 46;
+      const tx = -14 - secondary * 22 + sway * 0.5;
+      poly([
+        along(w, up, 0, -18), along(w, up, 0, 16),
+        { x: w.x + 12 + tx * 0.4, y: w.y - tailLen }, { x: w.x - 20 + tx, y: w.y - tailLen + 6 },
+      ], backDim(tint(L.top)));
+    } else {
+      // sash ends flutter behind
+      const k = pt(hip.x - 10, hip.y + 2);
+      const e1 = { x: k.x - dir * (18 + secondary * 18) * s, y: k.y + (14 + sway) * s };
+      const e2 = { x: k.x - dir * (24 + secondary * 24) * s, y: k.y + (8 - sway) * s };
+      g.lineStyle(5 * s, OUT, 1).lineBetween(k.x, k.y, e1.x, e1.y).lineBetween(k.x, k.y, e2.x, e2.y);
+      g.lineStyle(3 * s, tint(L.accent), 1).lineBetween(k.x, k.y, e1.x, e1.y).lineBetween(k.x, k.y, e2.x, e2.y);
+    }
+
+    const legC = L.pants, bootC = L.style === 'hooded' ? 0x3a3f52 : 0x2a1a14;
+    vol(bhip, blk, 9, 7.5, backDim(legC));
+    vol(blk, bla, 7.5, 5.5, backDim(legC));
+    this.boot(pt, bla, blk, s, backDim(bootC), OUT, tint);
+    const armC = L.style === 'hooded' ? L.top : L.skin;
+    vol(bsh, bae, 7.5, 6, backDim(armC));
+    vol(bae, baw, 6, 5, backDim(L.style === 'hooded' ? L.top : L.skin));
+    this.hand(pt, baw, bae, s, backDim(L.style === 'brawler' ? 0xe9e2d6 : 0x2a3346), OUT, tint, false);
+
+    // ── TORSO ──
+    if (L.style === 'hooded') {
+      // long coat: shoulders → flared hem, with fold lines and a belt
+      const hem = { x: hip.x, y: hip.y - 30 };
+      const coat = [
+        along(shoulder, up, 4, -15), along(shoulder, up, 4, 14),
+        along(hip, up, 4, 13), { x: hem.x + 16 - secondary * 6, y: hem.y }, { x: hem.x - 20 - secondary * 10, y: hem.y + 3 },
+        along(hip, up, 4, -15),
+      ];
+      poly(coat, tint(L.top));
+      poly([along(shoulder, up, 4, -15), along(shoulder, up, 4, -4), along(hip, up, 0, -6), { x: hem.x - 20 - secondary * 10, y: hem.y + 3 }], shade(L.top), false, 0.45);
+      poly([along(shoulder, up, 2, 6), along(shoulder, up, 2, 12), along(hip, up, 6, 11), along(hip, up, 6, 7)], hi(L.top), false, 0.5);
+      // fold lines
+      const f1 = pt(hip.x + 2, hip.y - 4), f2 = pt(hem.x + 4 - secondary * 4, hem.y + 2);
+      g.lineStyle(1.5 * s, shade(L.top), 0.8).lineBetween(f1.x, f1.y, f2.x, f2.y);
+      // belt + trim
+      const b1 = pt(...xy(along(hip, up, 10, -15))), b2 = pt(...xy(along(hip, up, 10, 14)));
+      g.lineStyle(5 * s, OUT, 1).lineBetween(b1.x, b1.y, b2.x, b2.y);
+      g.lineStyle(3 * s, tint(0x2a4e78), 1).lineBetween(b1.x, b1.y, b2.x, b2.y);
+      const t1 = pt(...xy(along(shoulder, up, 3, 2))), t2 = pt(...xy(along(hip, up, 0, 2)));
+      g.lineStyle(2.5 * s, tint(L.accent), 0.9).lineBetween(t1.x, t1.y, t2.x, t2.y);
+    } else {
+      // muscular torso + tank top
+      const chest = [
+        along(shoulder, up, 4, -14), along(shoulder, up, 6, 15),
+        along(hip, up, 14, 12), along(hip, up, 0, 11), along(hip, up, 0, -12), along(hip, up, 14, -13),
+      ];
+      poly(chest, tint(L.skin));
+      // tank top (leaves shoulders bare)
+      poly([along(shoulder, up, 0, -10), along(shoulder, up, 1, 11), along(hip, up, 10, 12), along(hip, up, 0, 11), along(hip, up, 0, -12), along(hip, up, 10, -13)], tint(L.top), false);
+      poly([along(shoulder, up, 0, -10), along(shoulder, up, 0, -2), along(hip, up, 0, -6), along(hip, up, 0, -12)], shade(L.top), false, 0.5);
+      poly([along(shoulder, up, -2, 5), along(shoulder, up, -2, 9), along(hip, up, 14, 10), along(hip, up, 14, 7)], hi(L.top), false, 0.35);
+      // pec line + abs hint through the shirt
+      const p1 = pt(...xy(along(shoulder, up, -10, -6))), p2 = pt(...xy(along(shoulder, up, -12, 9)));
+      g.lineStyle(1.4 * s, shade(L.top), 0.7).lineBetween(p1.x, p1.y, p2.x, p2.y);
+      // sash belt
+      const b1 = pt(...xy(along(hip, up, 3, -13))), b2 = pt(...xy(along(hip, up, 3, 12)));
+      g.lineStyle(8 * s, OUT, 1).lineBetween(b1.x, b1.y, b2.x, b2.y);
+      g.lineStyle(6 * s, tint(L.accent), 1).lineBetween(b1.x, b1.y, b2.x, b2.y);
+      g.lineStyle(2 * s, hi(L.accent), 0.6).lineBetween(b1.x, b1.y - 2 * s, b2.x, b2.y - 2 * s);
+    }
+    // neck
+    vol(neck, { x: neck.x + up.x * 6, y: neck.y + up.y * 6 }, 5.5, 5, L.skin, { outline: false });
+
+    // ── HEAD ──
+    this.head(pt, headC, hd, s, dir, tick, f, tint, shade, hi, OUT, secondary);
+
+    // ── FRONT LAYER: front leg, front arm ──
+    vol(fhip, flk, 9.5, 8, legC, { rimOn: true });
+    vol(flk, fla, 8, 6, legC, { rimOn: true });
+    this.boot(pt, fla, flk, s, bootC, OUT, tint);
+    if (L.style === 'brawler') {
+      vol(fsh, fae, 8.5, 6.5, L.skin, { rimOn: true }); // deltoid → biceps
+      vol(fae, faw, 6.5, 5.2, L.skin, { rimOn: true });
+    } else {
+      vol(fsh, fae, 8, 7, L.top, { rimOn: true }); // wide sleeve
+      vol(fae, faw, 7, 6.5, L.top, { rimOn: true });
+    }
+    this.hand(pt, faw, fae, s, L.style === 'brawler' ? 0xe9e2d6 : 0x2a3346, OUT, tint, true);
+
+    // ── status FX ──
     if (f.state === 'DIZZY') {
+      const H = pt(headC.x, headC.y);
       for (let i = 0; i < 3; i++) {
         const a = tick / 8 + (i * Math.PI * 2) / 3;
-        g.fillStyle(0xffe14a, 1).fillCircle(H.x + Math.cos(a) * 16 * s, H.y - 18 * s + Math.sin(a) * 4 * s, 2.5 * s);
+        g.fillStyle(0xffe14a, 1).fillCircle(H.x + Math.cos(a) * 18 * s, H.y - 22 * s + Math.sin(a) * 5 * s, 3 * s);
       }
     }
-
-    // front limbs
-    seg(hip, flk, 14, L.pants);
-    seg(flk, fla, 12, L.pants);
-    this.foot(pt, fla, flk, s, L.style === 'hooded' ? 0x3a3a46 : 0x222222, tint);
-    seg(shoulder, fae, 11, L.style === 'hooded' ? L.top : L.skin);
-    seg(fae, faw, 10, L.skin);
-    this.fist(pt, faw, s, L.style === 'brawler' ? 0xeeeeee : L.skin, tint);
+    if (frozen) {
+      // ice crust shards on the body
+      for (const q of [neck, hip, flk, fae]) {
+        const w = pt(q.x, q.y);
+        g.fillStyle(0xe8fbff, 0.75).fillTriangle(w.x - 6 * s, w.y + 4 * s, w.x + 2 * s, w.y - 10 * s, w.x + 7 * s, w.y + 5 * s);
+      }
+    }
   }
 
-  private foot(pt: (x: number, y: number) => V, ankle: V, knee: V, s: number, c: number, tint: (c: number) => number): void {
-    // foot is perpendicular to the shin, toes pointing forward (like a real ankle at ~90°)
+  private head(
+    pt: (x: number, y: number) => V, c: V, hd: number, s: number, dir: number, tick: number, f: FighterState,
+    tint: (c: number) => number, shade: (c: number) => number, hi: (c: number) => number, OUT: number, secondary: number,
+  ): void {
+    const g = this.g, L = this.look;
+    const H = pt(c.x, c.y);
+    const fwd = { x: Math.cos(hd), y: -Math.sin(hd) }; // local forward rotated by head tilt
+    const loc = (fx: number, fy: number) => pt(c.x + fwd.x * fx + Math.sin(hd) * fy, c.y + fwd.y * fx + Math.cos(hd) * fy);
+    const R = SEG.head + 1;
+    if (L.style === 'brawler') {
+      // hair spikes (behind the skull), flickering like flame
+      for (let i = 0; i < 6; i++) {
+        const a = -0.9 + i * 0.42;
+        const len = 14 + ((i * 7) % 5) + Math.sin(tick / 4 + i) * 2;
+        const base1 = loc(Math.sin(a - 0.2) * R - 3, Math.cos(a - 0.2) * R);
+        const base2 = loc(Math.sin(a + 0.2) * R - 3, Math.cos(a + 0.2) * R);
+        const tip = loc(Math.sin(a) * (R + len) - 8 - secondary * 4, Math.cos(a) * (R + len));
+        g.fillStyle(OUT, 1).fillTriangle(base1.x, base1.y, base2.x, base2.y, tip.x, tip.y);
+        g.fillStyle(tint(i % 2 ? 0xd94f12 : 0xff8a1f), 1).fillTriangle(base1.x, base1.y + 1, base2.x, base2.y + 1, (tip.x * 0.9 + H.x * 0.1), (tip.y * 0.9 + H.y * 0.1));
+        const mid = { x: (base1.x + base2.x) / 2, y: (base1.y + base2.y) / 2 };
+        g.fillStyle(tint(0xffd36a), 0.8).fillTriangle(mid.x - 2 * s, mid.y, mid.x + 2 * s, mid.y, (tip.x * 0.6 + mid.x * 0.4), (tip.y * 0.6 + mid.y * 0.4));
+      }
+    }
+    // skull + jaw
+    g.fillStyle(OUT, 1).fillCircle(H.x, H.y, (R + 1.8) * s);
+    const jaw = loc(5, -8);
+    g.fillStyle(OUT, 1).fillCircle(jaw.x, jaw.y, 8.6 * s);
+    g.fillStyle(tint(L.skin), 1).fillCircle(H.x, H.y, R * s).fillCircle(jaw.x, jaw.y, 7 * s);
+    g.fillStyle(shade(L.skin), 0.45).fillCircle(H.x - dir * 4 * s, H.y + 3 * s, R * 0.7 * s);
+    g.fillStyle(hi(L.skin), 0.45).fillCircle(H.x + dir * 3 * s, H.y - 5 * s, R * 0.35 * s);
+    const eye = loc(8, 1);
+    const hurt = f.state === 'HITSTUN' || f.state === 'KNOCKDOWN' || f.state === 'KO' || f.state === 'DIZZY';
+    if (L.style === 'hooded') {
+      // hood
+      const back = loc(-9, 4), top = loc(1, 15);
+      g.fillStyle(OUT, 1).fillCircle(back.x, back.y, (R + 3) * s).fillCircle(top.x, top.y, (R - 2) * s);
+      g.fillStyle(tint(L.top), 1).fillCircle(back.x, back.y, (R + 1.5) * s).fillCircle(top.x, top.y, (R - 3.5) * s);
+      g.fillStyle(shade(L.top), 0.5).fillCircle(back.x - dir * 3 * s, back.y + 4 * s, R * 0.8 * s);
+      // face in shadow + glowing eyes
+      g.fillStyle(0x0d1a2a, 0.35).fillCircle(eye.x - dir * 3 * s, eye.y + 2 * s, 8 * s);
+      const glow = hurt ? 0.4 : 1;
+      g.fillStyle(0x6fd3ff, 0.35 * glow).fillCircle(eye.x, eye.y, 5 * s);
+      g.fillStyle(0xdff8ff, glow).fillRect(eye.x - 2.5 * s, eye.y - 1 * s, 5 * s, 2 * s);
+      // scarf over mouth, tail flutters behind
+      const sc = loc(4, -7);
+      g.fillStyle(OUT, 1).fillRoundedRect(sc.x - 11 * s, sc.y - 5 * s, 22 * s, 10 * s, 3 * s);
+      g.fillStyle(tint(L.accent), 1).fillRoundedRect(sc.x - 10 * s, sc.y - 4 * s, 20 * s, 8 * s, 3 * s);
+      const tail1 = loc(-10, -6);
+      const tl = { x: tail1.x - dir * (16 + secondary * 20) * s, y: tail1.y + (6 + Math.sin(tick / 6) * 3) * s };
+      g.lineStyle(6 * s, OUT, 1).lineBetween(tail1.x, tail1.y, tl.x, tl.y);
+      g.lineStyle(4 * s, tint(L.accent), 1).lineBetween(tail1.x, tail1.y, tl.x, tl.y);
+    } else {
+      // headband with flowing tails
+      const hb1 = loc(-R, 4), hb2 = loc(R - 1, 5);
+      g.lineStyle(5 * s, OUT, 1).lineBetween(hb1.x, hb1.y, hb2.x, hb2.y);
+      g.lineStyle(3.2 * s, tint(0xc8261a), 1).lineBetween(hb1.x, hb1.y, hb2.x, hb2.y);
+      const t2 = { x: hb1.x - dir * (14 + secondary * 18) * s, y: hb1.y + (8 + Math.sin(tick / 5) * 4) * s };
+      g.lineStyle(3 * s, tint(0xc8261a), 1).lineBetween(hb1.x, hb1.y, t2.x, t2.y);
+      // brow + eye
+      g.fillStyle(0x1a0c08, 1).fillRect(eye.x - 3 * s, eye.y - 3.5 * s, 6 * s, 1.6 * s);
+      g.fillStyle(hurt ? 0x1a0c08 : 0xffffff, 1).fillRect(eye.x - 1.5 * s, eye.y - 1.5 * s, 3 * s, 2.5 * s);
+      if (!hurt) g.fillStyle(0x1a0c08, 1).fillRect(eye.x + (dir > 0 ? 0 : -1) * s, eye.y - 1.2 * s, 1.5 * s, 2 * s);
+      // mouth (gritted when attacking)
+      const mo = loc(7, -8);
+      g.lineStyle(1.4 * s, 0x5a2a1a, 1).lineBetween(mo.x - 2.5 * s, mo.y, mo.x + 2.5 * s, mo.y);
+    }
+  }
+
+  private boot(pt: (x: number, y: number) => V, ankle: V, knee: V, s: number, c: number, OUT: number, tint: (c: number) => number): void {
     const dx = ankle.x - knee.x, dy = ankle.y - knee.y, len = Math.hypot(dx, dy) || 1;
-    const toe = { x: ankle.x + (-dy / len) * 11, y: ankle.y + (dx / len) * 11 };
-    const A = pt(ankle.x, ankle.y), T = pt(toe.x, toe.y);
-    this.g.lineStyle(10 * s, tint(c), 1).lineBetween(A.x, A.y, T.x, T.y);
+    const toe = { x: ankle.x + (-dy / len) * 13, y: ankle.y + (dx / len) * 13 };
+    const heel = { x: ankle.x - (-dy / len) * 3, y: ankle.y - (dx / len) * 3 };
+    const A = pt(heel.x, heel.y), T = pt(toe.x, toe.y);
+    this.g.lineStyle(11 * s, OUT, 1).lineBetween(A.x, A.y, T.x, T.y);
+    this.g.lineStyle(8 * s, tint(c), 1).lineBetween(A.x, A.y, T.x, T.y);
+    this.g.lineStyle(2 * s, mix(tint(c), 0xffffff, 0.3), 0.6).lineBetween(A.x, A.y - 2.5 * s, T.x, T.y - 2.5 * s);
   }
 
-  private fist(pt: (x: number, y: number) => V, w: V, s: number, c: number, tint: (c: number) => number): void {
-    const P = pt(w.x, w.y);
-    this.g.fillStyle(this.look.dark, 1).fillCircle(P.x, P.y, 8 * s);
-    this.g.fillStyle(tint(c), 1).fillCircle(P.x, P.y, 6 * s);
+  private hand(pt: (x: number, y: number) => V, w: V, elbow: V, s: number, c: number, OUT: number, tint: (c: number) => number, front: boolean): void {
+    const dx = w.x - elbow.x, dy = w.y - elbow.y, len = Math.hypot(dx, dy) || 1;
+    const k = { x: w.x + (dx / len) * 4, y: w.y + (dy / len) * 4 };
+    const P = pt(k.x, k.y);
+    this.g.fillStyle(OUT, 1).fillCircle(P.x, P.y, 8.2 * s);
+    this.g.fillStyle(tint(c), 1).fillCircle(P.x, P.y, 6.6 * s);
+    if (front) {
+      // wrap / knuckle lines
+      this.g.lineStyle(1.2 * s, mix(tint(c), 0x000000, 0.35), 0.8).strokeCircle(P.x, P.y, 4 * s);
+      this.g.fillStyle(0xffffff, 0.35).fillCircle(P.x - 1.5 * s, P.y - 2.5 * s, 2 * s);
+    }
   }
 
   destroy(): void {

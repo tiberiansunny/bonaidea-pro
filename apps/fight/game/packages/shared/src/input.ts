@@ -47,7 +47,7 @@ export const isFwd = (d: number) => d === 3 || d === 6 || d === 9;
 export const isBack = (d: number) => d === 1 || d === 4 || d === 7;
 
 /** Motion tokens: D=any down, F=forward, B=back, N=neutral, U=any up. */
-export type MotionToken = 'D' | 'F' | 'B' | 'N' | 'U';
+export type MotionToken = 'D' | 'F' | 'B' | 'N' | 'U' | 'DF';
 
 const TOKEN_MATCH: Record<MotionToken, (d: number) => boolean> = {
   D: isDown,
@@ -55,6 +55,7 @@ const TOKEN_MATCH: Record<MotionToken, (d: number) => boolean> = {
   B: (d) => d === 4,
   N: (d) => d === 5,
   U: isUp,
+  DF: (d) => d === 3,
 };
 
 /**

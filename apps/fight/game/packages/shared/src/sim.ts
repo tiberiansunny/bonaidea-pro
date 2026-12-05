@@ -29,6 +29,9 @@ function createFighter(slot: Slot, charId: string): FighterState {
     pressAge: PRESS_BUTTONS.map(() => 99),
     prevBits: 0,
     projectileOut: false,
+    comboHits: 0,
+    comboDamage: 0,
+    juggle: 0,
   };
 }
 
@@ -36,7 +39,7 @@ export function createMatch(config: MatchConfig): MatchState {
   const s: MatchState = {
     frame: 0, phase: 'INTRO', phaseFrame: 0, round: 1, timer: ROUND_FRAMES, hitstop: 0,
     fighters: [createFighter(0, config.chars[0]), createFighter(1, config.chars[1])],
-    projectiles: [], roundWinner: null, winner: null, fatality: false,
+    projectiles: [], roundWinner: null, winner: null, fatality: false, finisher: null,
     rng: (config.seed ?? 12345) >>> 0, config: { ...config }, events: [],
   };
   if (config.skipIntro) s.phase = 'FIGHT';
@@ -86,10 +89,13 @@ export function nextRandom(s: MatchState): number {
 
 const ACTIONABLE: ReadonlySet<FighterStateId> = new Set(['IDLE', 'WALK_FWD', 'WALK_BACK', 'CROUCH', 'BLOCK_HIGH', 'BLOCK_LOW']);
 const UNHITTABLE: ReadonlySet<FighterStateId> = new Set(['KNOCKDOWN', 'WAKEUP', 'KO', 'FATALITY', 'VICTORY']);
+export const MAX_JUGGLE = 2;
 const UNTHROWABLE: ReadonlySet<FighterStateId> = new Set(['HITSTUN', 'BLOCKSTUN', 'KNOCKDOWN', 'WAKEUP', 'JUMP', 'KO', 'DIZZY', 'FATALITY', 'VICTORY']);
 
 function setState(f: FighterState, st: FighterStateId, timer = 0): void {
   if (f.state !== st) f.stateFrame = 0;
+  if (st === 'IDLE' || st === 'WAKEUP' || ACTIONABLE.has(st)) { f.comboHits = 0; f.comboDamage = 0; }
+  if (st !== 'KNOCKDOWN') f.juggle = 0;
   f.state = st;
   f.stateTimer = timer;
   if (st !== 'ATTACK' && st !== 'SPECIAL') {
@@ -121,8 +127,12 @@ export function worldBox(f: { x: number; y: number; facing: 1 | -1 }, b: Box): A
 const overlap = (a: AABB, b: AABB) => a.l < b.r && a.r > b.l && a.b < b.t && a.t > b.b;
 
 export function hurtboxOf(f: FighterState): Box | null {
-  if (UNHITTABLE.has(f.state)) return null;
   const def = getFighter(f.charId);
+  // juggle: a launched fighter can be re-hit in the air a limited number of times
+  if (f.state === 'KNOCKDOWN' && airborne(f) && f.vy < 900 && f.juggle < MAX_JUGGLE) return def.hurtbox.air;
+  if (UNHITTABLE.has(f.state)) return null;
+  const mv = moveOf(f);
+  if (mv?.invulnFrames && (f.state === 'ATTACK' || f.state === 'SPECIAL') && f.stateFrame < mv.invulnFrames) return null;
   if (airborne(f)) return def.hurtbox.air;
   if (f.state === 'CROUCH' || f.state === 'BLOCK_LOW' || (f.state === 'BLOCKSTUN' && f.blockLow)) return def.hurtbox.crouch;
   if (f.state === 'ATTACK' && f.moveId === 'sweep') return def.hurtbox.crouch;
@@ -147,7 +157,7 @@ const hasPress = (f: FighterState, btn: PressButton) => f.pressAge[PRESS_BUTTONS
 const curDir = (f: FighterState) => f.history[f.history.length - 1]!;
 
 function startMove(s: MatchState, f: FighterState, id: MoveId): void {
-  const isSpecial = id === 'special1' || id === 'special2';
+  const isSpecial = id === 'special1' || id === 'special2' || id === 'special3';
   setState(f, isSpecial ? 'SPECIAL' : 'ATTACK');
   f.stateFrame = 0;
   f.moveId = id;
@@ -173,7 +183,8 @@ function readSpecial(f: FighterState, def: FighterDef): MoveId | null {
   }
   // mobile 1-button special: SP = special1, SP + forward = special2
   if (hasPress(f, Btn.SP)) {
-    const id: MoveId = isFwd(curDir(f)) ? 'special2' : 'special1';
+    const d = curDir(f);
+    const id: MoveId = isDown(d) ? 'special3' : isFwd(d) ? 'special2' : 'special1';
     if (canStartSpecial(f, id, def)) {
       consumePress(f, Btn.SP);
       return id;
@@ -203,19 +214,21 @@ function updateFacing(f: FighterState, o: FighterState): void {
 
 function tryFatality(s: MatchState, f: FighterState, o: FighterState, def: FighterDef): boolean {
   if (s.phase !== 'FINISH' || o.state !== 'DIZZY' || airborne(f)) return false;
-  const fat = def.fatality;
-  if (!hasPress(f, fat.button) || !matchMotion(f.history, fat.motion)) return false;
-  if (Math.abs(o.x - f.x) > fat.range * FP) return false;
+  const dist = Math.abs(o.x - f.x);
+  const fat = [...def.finishers].sort((a, b) => b.motion.length - a.motion.length)
+    .find((x) => hasPress(f, x.button) && matchMotion(f.history, x.motion) && dist <= x.range * FP);
+  if (!fat) return false;
   consumePress(f, fat.button);
   setState(f, 'FATALITY');
   f.vx = 0;
   setState(o, 'KO');
   s.fatality = true;
+  s.finisher = { slot: f.slot, kind: fat.kind, name: fat.name };
   f.roundWins++;
   s.winner = f.slot;
   s.projectiles = [];
   setPhase(s, 'FATALITY');
-  s.events.push({ type: 'fatality', slot: f.slot, name: fat.name });
+  s.events.push({ type: 'fatality', slot: f.slot, name: fat.name, kind: fat.kind });
   return true;
 }
 
@@ -277,15 +290,18 @@ function updateFighter(s: MatchState, f: FighterState, o: FighterState, bits: In
     if (controllable && f.hitConnected && m.cancelableInto.length) {
       const sp = readSpecial(f, def);
       if (sp && m.cancelableInto.includes(sp)) { startMove(s, f, sp); return finishUpdate(s, f, def); }
-      for (const [btn, id] of [[Btn.LP, 'lp'], [Btn.HP, 'hp']] as const) {
-        if (m.cancelableInto.includes(id) && consumePress(f, btn)) { startMove(s, f, id); return finishUpdate(s, f, def); }
+      const down = isDown(curDir(f));
+      const chain: [PressButton, MoveId][] = [[Btn.HP, down ? 'uppercut' : 'hp'], [Btn.LK, down ? 'sweep' : 'lk'], [Btn.LP, 'lp'], [Btn.HK, 'hk']];
+      for (const [btn, id] of chain) {
+        if (m.cancelableInto.includes(id) && hasPress(f, btn)) { consumePress(f, btn); startMove(s, f, id); return finishUpdate(s, f, def); }
       }
     }
     if (m.dash) f.vx = isActive(f, m) ? m.dash.speed * f.facing : 0;
     if (m.projectile && f.stateFrame === m.startupFrames) spawnProjectile(s, f, m);
     if (m.throwRange && f.stateFrame === m.startupFrames) resolveThrow(s, f, o, m);
+    if (m.rise && f.stateFrame === m.startupFrames) { f.vy = m.rise; f.y = Math.max(f.y, GROUND_Y + 1); f.vx = 450 * f.facing; }
     if (f.state === 'ATTACK' || f.state === 'SPECIAL') {
-      if (f.moveId === 'jumpKick') {
+      if (f.moveId === 'jumpKick' || (m.rise && airborne(f))) {
         // stays in the move until landing
       } else if (f.stateFrame + 1 >= moveTotal(m)) {
         if (!f.moveHasHit && m.hitbox) s.events.push({ type: 'whiff', slot: f.slot, moveId: f.moveId! });
@@ -326,7 +342,7 @@ function land(s: MatchState, f: FighterState, _def: FighterDef): void {
   if (f.state === 'KNOCKDOWN') {
     f.vx = 0;
     f.stateTimer = KNOCKDOWN_GROUND_FRAMES;
-  } else if (f.state === 'JUMP' || (f.state === 'ATTACK' && f.moveId === 'jumpKick')) {
+  } else if (f.state === 'JUMP' || (f.state === 'ATTACK' && f.moveId === 'jumpKick') || ((f.state === 'SPECIAL') && moveOf(f)?.rise)) {
     setState(f, 'IDLE');
     f.vx = 0;
   } else if (f.state === 'HITSTUN') {
@@ -397,7 +413,24 @@ function applyHit(s: MatchState, h: PendingHit): void {
     return;
   }
 
-  d.health = Math.max(0, d.health - m.damage);
+  // combo: hits landed while the defender is still reeling
+  const reeling = d.state === 'HITSTUN' || (d.state === 'KNOCKDOWN' && airborne(d));
+  d.comboHits = reeling ? d.comboHits + 1 : 1;
+  const juggled = d.state === 'KNOCKDOWN' && airborne(d);
+  const scale = Math.max(50, 100 - (d.comboHits - 1) * 10) * (juggled ? 0.7 : 1);
+  const dmg = Math.max(1, Math.round((m.damage * scale) / 100));
+  d.comboDamage = reeling ? d.comboDamage + dmg : dmg;
+  d.health = Math.max(0, d.health - dmg);
+  if (d.comboHits >= 2) s.events.push({ type: 'combo', attacker: h.attacker, hits: d.comboHits, damage: d.comboDamage });
+  if (juggled) {
+    d.juggle++;
+    d.vy = Math.max(d.vy, 1100);
+    d.vx = 250 * dir;
+    s.hitstop = Math.max(s.hitstop, m.hitstop ?? DEFAULT_HITSTOP);
+    s.events.push({ type: 'juggle', attacker: h.attacker });
+    s.events.push({ type: 'hit', attacker: h.attacker, damage: dmg, x: d.x, y: h.hy, level: m.hitLevel, heavy: true });
+    return;
+  }
   if (d.moveId && moveOf(d)?.projectile && d.stateFrame < (moveOf(d)?.startupFrames ?? 0)) d.projectileOut = false; // interrupted before spawn
   const freeze = m.projectile?.freezeFrames;
   if (m.knockdown || airborne(d)) {
@@ -415,7 +448,7 @@ function applyHit(s: MatchState, h: PendingHit): void {
     pushback(a, d, dir, m.knockback, h.projectile);
   }
   s.hitstop = Math.max(s.hitstop, m.hitstop ?? DEFAULT_HITSTOP);
-  s.events.push({ type: 'hit', attacker: h.attacker, damage: m.damage, x: d.x, y: h.hy, level: m.hitLevel, heavy: m.damage >= 90 });
+  s.events.push({ type: 'hit', attacker: h.attacker, damage: dmg, x: d.x, y: h.hy, level: m.hitLevel, heavy: m.damage >= 90 });
 }
 
 /** Knockback on defender; if defender is cornered, the attacker gets pushed instead. */

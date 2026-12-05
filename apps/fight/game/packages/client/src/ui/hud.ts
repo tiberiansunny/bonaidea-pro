@@ -14,6 +14,30 @@ class Hud {
   private subEl = $('sub');
   private bannerTimer = 0;
   private last = ['', '', '', '', ''];
+  private comboEl = [$('combo0'), $('combo1')];
+  private comboT = [0, 0];
+  private quipEl = $('quip');
+  private quipT = 0;
+  private quipBusyUntil = 0;
+
+  combo(slot: number, hits: number, dmg: number): void {
+    const el = this.comboEl[slot]!;
+    el.innerHTML = `${hits} HITS<small>${Math.round(dmg / 10)}% ПОШКОДЖЕНЬ</small>`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(this.comboT[slot]);
+    this.comboT[slot] = window.setTimeout(() => el.classList.remove('on'), 1300);
+  }
+
+  /** Commentator line; low-priority lines don't interrupt a fresh one. */
+  quip(text: string, priority = false): void {
+    const now = performance.now();
+    if (!priority && now < this.quipBusyUntil) return;
+    this.quipBusyUntil = now + 2600;
+    this.quipEl.textContent = text;
+    this.quipEl.classList.add('on');
+    clearTimeout(this.quipT);
+    this.quipT = window.setTimeout(() => this.quipEl.classList.remove('on'), 3200);
+  }
 
   show(on: boolean): void { this.root.hidden = !on; }
 

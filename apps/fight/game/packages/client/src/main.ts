@@ -34,6 +34,7 @@ sfx.muted = !prefs.sound;
 sfx.announcer = prefs.voice;
 
 const controls = new Controls();
+if (Controls.isTouch) document.documentElement.classList.add('touch');
 const screenEl = document.getElementById('screen')!;
 let stage!: StageScene;
 let link: RoomLink | null = null;
@@ -45,8 +46,8 @@ const game = new Phaser.Game({
   width: VIEW_W,
   height: VIEW_H,
   backgroundColor: '#0b0a12',
-  pixelArt: true,
-  antialias: false,
+  pixelArt: false,
+  antialias: true,
   roundPixels: false,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   fps: { target: 60, smoothStep: false },
@@ -109,6 +110,7 @@ function mainMenu(): void {
       <button class="btn gold" id="vsai">1 ГРАВЕЦЬ</button>
       <button class="btn" id="online">ГРА З ДРУЗЯМИ</button>
       <button class="btn" id="train">ТРЕНУВАННЯ</button>
+      <button class="btn" id="moves">ПРИЙОМИ Й КОМБО</button>
       <button class="btn" id="opts">НАЛАШТУВАННЯ</button>
     </div>
     <div class="muted">${Controls.isTouch ? 'Ліворуч — джойстик, праворуч — удари. SP — спецприйом.' : 'Стрілки/WASD · U J I K — удари · L/Пробіл — блок · O — спец'}</div>
@@ -116,6 +118,7 @@ function mainMenu(): void {
   on('#vsai', () => charSelect('ai'));
   on('#online', () => onlineMenu());
   on('#train', () => charSelect('train'));
+  on('#moves', () => movesList());
   on('#opts', () => options());
 }
 
@@ -186,6 +189,27 @@ function startTraining(p: string, cpu: string): void {
   bar.querySelectorAll<HTMLElement>('[data-m]').forEach((b) => b.addEventListener('click', () => { src.dummy = b.dataset.m as DummyMode; mark(); }));
   bar.querySelector('#hb')!.addEventListener('click', () => { boxes = !boxes; (stage as unknown as { hooks: { showHitboxes: boolean } }).hooks.showHitboxes = boxes; });
   bar.querySelector('#ex')!.addEventListener('click', () => { hud.show(false); closingGuard(false); mainMenu(); });
+}
+
+function movesList(): void {
+  const row = (a: string, b: string) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:3px 0;border-bottom:1px dashed #333"><span>${a}</span><span style="color:var(--gold);white-space:nowrap">${b}</span></div>`;
+  h(`<div class="panel" style="text-align:left;max-width:min(94vw,620px)">
+    <div class="title" style="font-size:18px;text-align:center">ПРИЙОМИ</div>
+    <div class="small" style="line-height:1.9">
+      <div style="color:#9fe3ff;margin:6px 0">ЗАГАЛЬНІ</div>
+      ${row('Апперкот (підкидає)', '↓ + HP')}${row('Підсічка (низ)', '↓ + LK')}${row('Кидок (впритул)', '→ + LP')}${row('Удар у стрибку', '↑ + будь-який удар')}${row('Блок / низький блок', 'BLK / ↓ + BLK')}
+      <div style="color:#9fe3ff;margin:10px 0 6px">КОМБО-ЛАНЦЮЖКИ (на влучанні)</div>
+      ${row('Класика', 'LP → LP → HP → HK')}${row('Під дих', 'LK → HP → ↓+HP')}${row('Завершення спецом', '… → будь-який спецприйом')}${row('Жонглювання', 'після підкидання — спец або удар у стрибку')}
+      <div style="color:#ff9a40;margin:10px 0 6px">🔥 PYRO</div>
+      ${row('Вогняна куля', '↓ ↘ → + HP')}${row('Вогняний ривок', '← → + LK')}${row('Вогняний злет (невразливий)', '→ ↓ ↘ + HP')}
+      <div style="color:#6fd3ff;margin:10px 0 6px">❄️ FROST</div>
+      ${row('Крижана сфера (заморожує)', '↓ ↘ → + LP')}${row('Підкат (низ)', '↓ ↙ ← + LK')}${row('Крижані шипи', '↓ ↓ + HK')}
+      <div style="color:#ff5a5a;margin:10px 0 6px">ДОБИВАННЯ (коли суперник хитається)</div>
+      ${row('Pyro: «Inferno»', '→ → ↓ + HP')}${row('Frost: «Shatter»', '↓ → ↓ + LK')}${row('Обидва: «Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('Обидва: «Long Distance Call»', '← → ← + HK')}
+      <div class="muted">На телефоні: SP — спец 1, SP + → — спец 2, SP + ↓ — спец 3.</div>
+    </div>
+    <div class="row2"><button class="btn gold" id="back">НАЗАД</button></div></div>`);
+  on('#back', () => mainMenu());
 }
 
 function options(): void {

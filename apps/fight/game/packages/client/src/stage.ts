@@ -9,11 +9,12 @@ import { Effects } from './render/effects';
 import { FighterView, type AtlasInfo } from './render/fighterView';
 import type { InputSource } from './session';
 import { hud } from './ui/hud';
+import { quip } from './ui/quips';
 
-export const VIEW_W = 480;
-export const VIEW_H = 270;
-const SCALE = 0.5; // world px → screen px
-const GROUND = 236;
+export const VIEW_W = 960;
+export const VIEW_H = 540;
+const SCALE = 1; // world px → screen px
+const GROUND = 470;
 
 export interface MatchHooks {
   onEnd?(s: MatchState): void;
@@ -40,6 +41,13 @@ export class StageScene extends Phaser.Scene {
   atlases: Record<string, AtlasInfo> = {};
   demo = false;
   private catchingUp = false;
+  private flashG!: Phaser.GameObjects.Graphics;
+  private flashA = 0;
+  private slowmo = 0;
+  private firstHit = false;
+  private whiffRun = [0, 0];
+  private lowSaid = [false, false];
+  private finFx = -1;
 
   constructor() { super('stage'); }
 
@@ -60,7 +68,9 @@ export class StageScene extends Phaser.Scene {
     }
     this.arena = new Arena(this, VIEW_W, VIEW_H, GROUND, STAGE_WIDTH / FP * SCALE);
     this.fx = new Effects(this);
-    this.projG = this.add.graphics().setDepth(15);
+    this.projG = this.add.graphics().setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
+    this.flashG = this.add.graphics().setDepth(40).setScrollFactor(0);
+    this.vignette();
     this.debugG = this.add.graphics().setDepth(30);
     this.game.events.emit('stage-ready', this);
   }
@@ -73,9 +83,21 @@ export class StageScene extends Phaser.Scene {
     this.acc = 0;
     this.ended = false;
     this.paused = false;
+    this.firstHit = false;
+    this.whiffRun = [0, 0];
+    this.lowSaid = [false, false];
+    this.finFx = -1;
     for (const v of this.views) v.destroy();
     this.views = this.state.fighters.map((f, i) => new FighterView(this, f.charId, this.atlases[f.charId] ?? null, 10 + i));
     hud.setNames(hooks.names ?? [getFighter(config.chars[0]).name, getFighter(config.chars[1]).name]);
+  }
+
+  private vignette(): void {
+    const v = this.add.graphics().setDepth(35).setScrollFactor(0);
+    for (let i = 0; i < 10; i++) {
+      v.lineStyle(40, 0x000000, 0.035 * (10 - i));
+      v.strokeRect(-20 + i * 4, -20 + i * 4, VIEW_W + 40 - i * 8, VIEW_H + 40 - i * 8);
+    }
   }
 
   fxBlood(on: boolean): void { if (this.fx) this.fx.blood = on; }
@@ -89,7 +111,8 @@ export class StageScene extends Phaser.Scene {
     this.tick++;
     const s = this.state;
     if (s && this.source && !this.paused) {
-      this.acc += Math.min(delta, 100);
+      this.acc += Math.min(delta, 100) * (this.slowmo > 0 ? 0.35 : 1);
+      if (this.slowmo > 0) this.slowmo--;
       let steps = 0;
       // catch-up (late spectator / reconnect): replay buffered frames fast and silently
       const buffered = this.source.framesBuffered?.(s.frame + 1) ?? 0;
@@ -127,29 +150,47 @@ export class StageScene extends Phaser.Scene {
     this.cameras.main.setScroll(-sx, -sy);
     this.arena.update(this.camX);
 
+    this.projG.clear();
+    this.finisherAnim(s);
     // draw back-to-front: the attacker on top
     const order = a.state === 'ATTACK' || a.state === 'SPECIAL' ? [1, 0] : [0, 1];
-    order.forEach((i, d) => { this.views[i]!.g.setDepth(10 + d); this.views[i]!.draw(s.fighters[i]!, this.toScreen, SCALE, this.tick); });
+    order.forEach((i, d) => { this.views[i]!.g.setDepth(10 + d); this.views[i]!.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick); });
 
     // projectiles
     const g = this.projG;
-    g.clear();
     for (const p of s.projectiles) {
       const owner = s.fighters[p.owner];
       const P = this.toScreen(p.x / FP, p.y / FP + 15);
       if (owner.charId === 'frost') {
-        const r = 8 + Math.sin(this.tick / 2) * 1.5;
-        g.fillStyle(0x6fd3ff, 0.35).fillCircle(P.x, P.y, r + 5);
+        const r = 16 + Math.sin(this.tick / 2) * 2;
+        for (let i = 3; i >= 1; i--) g.fillStyle(0x6fd3ff, 0.12 * i).fillCircle(P.x, P.y, r + i * 8);
         g.fillStyle(0xdff6ff, 1).fillPoints([
           new Phaser.Math.Vector2(P.x, P.y - r), new Phaser.Math.Vector2(P.x + r, P.y),
           new Phaser.Math.Vector2(P.x, P.y + r), new Phaser.Math.Vector2(P.x - r, P.y),
         ], true);
         if (this.tick % 3 === 0) this.fx.ice(P.x - p.facing * 6, P.y);
       } else {
-        g.fillStyle(0xff5a10, 0.45).fillCircle(P.x, P.y, 12);
-        g.fillStyle(0xffb030, 1).fillCircle(P.x, P.y, 8);
-        g.fillStyle(0xfff2b0, 1).fillCircle(P.x + p.facing * 2, P.y, 4);
-        this.fx.fire(P.x - p.facing * 8, P.y, 3);
+        for (let i = 4; i >= 1; i--) g.fillStyle(0xff5a10, 0.1 * i).fillCircle(P.x, P.y, 14 + i * 7);
+        g.fillStyle(0xffb030, 1).fillCircle(P.x, P.y, 16 + Math.sin(this.tick) * 2);
+        g.fillStyle(0xfff2b0, 1).fillCircle(P.x + p.facing * 4, P.y, 8);
+        this.fx.fire(P.x - p.facing * 14, P.y, 4);
+      }
+    }
+    for (const f of s.fighters) {
+      if (f.state !== 'SPECIAL' || f.moveId !== 'special3') continue;
+      const m = getFighter(f.charId).moves.special3;
+      const active = f.stateFrame >= m.startupFrames - 6 && f.stateFrame < m.startupFrames + m.activeFrames + 4;
+      if (!active) continue;
+      if (f.charId === 'frost') {
+        const sx = this.toScreen((f.x + f.facing * 160 * FP) / FP, 0);
+        const grow = Math.min(1, (f.stateFrame - (m.startupFrames - 6)) / 6);
+        for (let k = -2; k <= 2; k++) {
+          const h = (110 - Math.abs(k) * 25) * grow;
+          g.fillStyle(0xbfeeff, 0.9).fillTriangle(sx.x + k * 18 - 10, sx.y, sx.x + k * 18 + 10, sx.y, sx.x + k * 18, sx.y - h);
+        }
+      } else {
+        const P = this.toScreen(f.x / FP + f.facing * 20, f.y / FP);
+        for (let i = 0; i < 4; i++) this.fx.fire(P.x + (Math.random() - 0.5) * 30, P.y - Math.random() * 170, 2);
       }
     }
     this.fx.update();
@@ -167,6 +208,8 @@ export class StageScene extends Phaser.Scene {
       }
     }
 
+    this.flashG.clear();
+    if (this.flashA > 0.01) { this.flashG.fillStyle(0xffffff, this.flashA).fillRect(0, 0, VIEW_W, VIEW_H); this.flashA *= 0.7; }
     hud.update(s, this.source?.pingMs?.() ?? null, this.source?.waiting?.() ?? null);
   }
 
@@ -174,6 +217,83 @@ export class StageScene extends Phaser.Scene {
     const p1 = this.toScreen(b.l / FP, b.t / FP), p2 = this.toScreen(b.r / FP, b.b / FP);
     if (fill) this.debugG.fillStyle(c, 0.3).fillRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
     this.debugG.lineStyle(1, c, 1).strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+  }
+
+  /** Winner pose override during finisher (render only). */
+  private renderState(s: MatchState, i: number) {
+    const f = s.fighters[i]!;
+    const fin = s.finisher;
+    if (s.phase !== 'FATALITY' || !fin || fin.slot !== i) return f;
+    const t = s.phaseFrame;
+    if (fin.kind === 'kick') return { ...f, state: 'ATTACK' as const, moveId: 'hk' as const, stateFrame: Math.min(t, 12) };
+    if (fin.kind === 'selfie') return { ...f, state: 'VICTORY' as const, stateFrame: 30 };
+    return f;
+  }
+
+  private finisherAnim(s: MatchState): void {
+    for (const v of this.views) v.extra = {};
+    const fin = s.finisher;
+    if (!fin || (s.phase !== 'FATALITY' && s.phase !== 'MATCH_END')) return;
+    const vi = fin.slot === 0 ? 1 : 0;
+    const victim = s.fighters[vi]!, winner = s.fighters[fin.slot]!;
+    const v = this.views[vi]!;
+    const t = s.phase === 'FATALITY' ? s.phaseFrame : 999;
+    const P = this.toScreen(victim.x / FP, 0);
+    const once = (k: number, fn: () => void) => { if (this.finFx < k && t >= k) { this.finFx = k; fn(); } };
+    switch (fin.kind) {
+      case 'burn':
+        v.extra = { charred: Math.min(1, t / 50), hidden: t >= 85 };
+        if (t < 85 && this.tick % 2 === 0) for (let i = 0; i < 3; i++) this.fx.fire(P.x + (Math.random() - 0.5) * 50, P.y - Math.random() * 30 - 5, 2);
+        once(85, () => { this.fx.ash(P.x, P.y, 50); this.shake = 6; });
+        if (t >= 85) this.drawAshPile(P.x, P.y, t);
+        break;
+      case 'shatter':
+        v.extra = { iced: true, hidden: t >= 55 };
+        once(55, () => { this.fx.iceCubes(P.x, P.y); this.shake = 12; this.flashA = 0.4; if (!this.demo) sfx.play('clash'); });
+        if (t >= 55) this.drawPuddle(P.x, P.y, t);
+        break;
+      case 'selfie': {
+        const W = this.toScreen(winner.x / FP, 150);
+        this.projG.fillStyle(0x111111, 1).fillRoundedRect(W.x + winner.facing * 18 - 7, W.y - 36, 14, 24, 3);
+        this.projG.fillStyle(0x6fd3ff, 0.9).fillRect(W.x + winner.facing * 18 - 5, W.y - 33, 10, 17);
+        once(40, () => { this.flashA = 0.9; if (!this.demo) sfx.play('select'); });
+        once(70, () => { this.flashA = 0.6; });
+        break;
+      }
+      case 'kick': {
+        const k = Math.max(0, t - 10);
+        const dir = winner.facing;
+        if (k > 0) v.extra = { dx: dir * k * 22, dy: -(k * 16 - k * k * 0.12) , rot: dir * k * 25 };
+        once(11, () => { this.shake = 14; this.flashA = 0.3; });
+        if (k > 55) {
+          // twinkle where he left the screen
+          const tx = dir > 0 ? VIEW_W - 40 : 40, ty = 70;
+          const r = 6 + Math.sin(this.tick / 2) * 4;
+          this.projG.fillStyle(0xffffff, 1).fillCircle(tx, ty, r * 0.5);
+          this.projG.lineStyle(2, 0xffffff, 0.9).lineBetween(tx - r * 2, ty, tx + r * 2, ty).lineBetween(tx, ty - r * 2, tx, ty + r * 2);
+          if (k > 75) v.extra.hidden = true;
+        }
+        break;
+      }
+    }
+  }
+
+  private drawAshPile(x: number, y: number, t: number): void {
+    const g = this.projG;
+    g.fillStyle(0x3a3434, 1).fillEllipse(x, y - 6, 70, 22);
+    g.fillStyle(0x5a5050, 1).fillEllipse(x - 6, y - 12, 40, 14);
+    // cartoon eyes blinking in the ash
+    if (Math.floor(t / 25) % 4 !== 3) {
+      g.fillStyle(0xffffff, 1).fillCircle(x - 7, y - 14, 4).fillCircle(x + 6, y - 14, 4);
+      g.fillStyle(0x000000, 1).fillCircle(x - 6, y - 14, 1.8).fillCircle(x + 7, y - 14, 1.8);
+    }
+  }
+
+  private drawPuddle(x: number, y: number, t: number): void {
+    const g = this.projG;
+    const w = Math.min(110, 40 + (t - 55) * 2);
+    g.fillStyle(0x6fd3ff, 0.35).fillEllipse(x, y + 2, w, 12);
+    g.fillStyle(0xdff6ff, 0.6).fillEllipse(x - w * 0.15, y, w * 0.3, 4);
   }
 
   private handleEvents(events: GameEvent[], s: MatchState): void {
@@ -192,10 +312,17 @@ export class StageScene extends Phaser.Scene {
           this.fx.spark(P.x, P.y, e.heavy);
           this.fx.bloodBurst(P.x, P.y, dir, e.heavy ? 14 : 5);
           this.views[e.attacker === 0 ? 1 : 0]!.hitFlash();
-          this.shake = Math.max(this.shake, e.heavy ? 7 : 3);
+          this.whiffRun[e.attacker] = 0;
+          if (e.heavy && (e.level === 'HIGH' || e.damage >= 120) && Math.random() < 0.5) this.fx.tooth(P.x, P.y - 10, dir);
+          if (!quiet && !this.firstHit) { this.firstHit = true; hud.quip(quip('firstHit')); }
+          const vic = s.fighters[e.attacker === 0 ? 1 : 0];
+          if (!quiet && !this.lowSaid[vic.slot] && vic.health > 0 && vic.health < 150) { this.lowSaid[vic.slot] = true; hud.quip(quip('lowHp')); }
+          this.shake = Math.max(this.shake, e.heavy ? 12 : 5);
+          if (e.heavy) this.flashA = Math.max(this.flashA, 0.18);
           if (!quiet) sfx.play(e.heavy ? 'heavy' : 'hit');
           const def = s.fighters[e.attacker === 0 ? 1 : 0];
-          if (def.frozen) { this.fx.ice(P.x, P.y); if (!quiet) sfx.play('ice'); }
+          if (def.frozen) { this.fx.ice(P.x, P.y); if (!quiet) { sfx.play('ice'); hud.quip(quip('frozen')); } }
+          if (!quiet && s.fighters[e.attacker].charId === 'pyro' && e.heavy && Math.random() < 0.3) hud.quip(quip('burn'));
           break;
         }
         case 'block': {
@@ -204,8 +331,18 @@ export class StageScene extends Phaser.Scene {
           if (!quiet) sfx.play('block');
           break;
         }
-        case 'throw': this.shake = 8; if (!quiet) sfx.play('throw'); break;
-        case 'whiff': if (!quiet) sfx.play('whiff'); break;
+        case 'throw': this.shake = 8; if (!quiet) { sfx.play('throw'); hud.quip(quip('throw')); } break;
+        case 'whiff':
+          if (!quiet) sfx.play('whiff');
+          if (!quiet && ++this.whiffRun[e.slot]! === 4) { this.whiffRun[e.slot] = 0; hud.quip(quip('whiffs')); }
+          break;
+        case 'combo':
+          if (quiet) break;
+          hud.combo(e.attacker, e.hits, e.damage);
+          if (e.hits === 3) hud.quip(quip('combo3'), true);
+          if (e.hits === 5) { hud.quip(quip('combo5'), true); sfx.say('Brutal!'); }
+          break;
+        case 'juggle': if (!quiet) hud.quip(quip('juggle')); break;
         case 'jump': if (!quiet) sfx.play('jump'); break;
         case 'projectile':
           if (!quiet) sfx.play(s.fighters[e.slot].charId === 'frost' ? 'ice' : 'fire');
@@ -213,29 +350,36 @@ export class StageScene extends Phaser.Scene {
         case 'projectileClash': {
           const P = this.toScreen(e.x / FP, e.y / FP + 15);
           this.fx.spark(P.x, P.y, true);
-          if (!quiet) sfx.play('clash');
+          if (!quiet) { sfx.play('clash'); hud.quip(quip('clash')); }
           break;
         }
         case 'ko':
-          this.shake = 10;
-          if (!quiet) { hud.banner('K.O.', '', 1400, true); sfx.play('ko', { text: 'K.O.' }); }
+          this.shake = 16; this.flashA = 0.5; if (!this.catchingUp) this.slowmo = 70;
+          if (!quiet) { hud.banner('K.O.', '', 1400, true); sfx.play('ko', { text: 'K.O.' }); hud.quip(quip('ko'), true); }
           break;
-        case 'timeUp': if (!quiet) hud.banner('TIME', '', 1200); break;
+        case 'timeUp': if (!quiet) { hud.banner('TIME', '', 1200); hud.quip(quip('time'), true); } break;
         case 'finishHim':
-          if (!quiet) { hud.banner('FINISH IT!', '', 2500, true); sfx.play('finish', { text: 'Finish it!' }); }
+          if (!quiet) { hud.banner('FINISH IT!', '', 2500, true); sfx.play('finish', { text: 'Finish it!' }); hud.quip(quip('finish'), true); }
           break;
         case 'fatality': {
           const f = s.fighters[e.slot];
           const o = s.fighters[e.slot === 0 ? 1 : 0];
-          const P = this.toScreen(o.x / FP, 90);
+          const P = this.toScreen(o.x / FP, 60);
           this.shake = 14;
           if (f.charId === 'frost') for (let i = 0; i < 4; i++) this.fx.ice(P.x, P.y - i * 10);
           else for (let i = 0; i < 30; i++) this.fx.fire(P.x + (Math.random() - 0.5) * 40, P.y + 40 - Math.random() * 80, 2);
           this.fx.bloodBurst(P.x, P.y, f.facing, 40);
-          if (!quiet) { hud.banner(e.name.toUpperCase() + '!', 'FINISHER', 2600, true); sfx.play('finisher', { text: e.name + '!' }); }
+          if (!quiet) {
+            hud.banner(e.name.toUpperCase() + '!', 'FINISHER', 2600, true);
+            sfx.play('finisher', { text: e.name + '!' });
+            const key = ({ burn: 'burnFin', shatter: 'shatterFin', selfie: 'selfieFin', kick: 'kickFin' } as const)[e.kind];
+            this.time.delayedCall(1300, () => hud.quip(quip(key), true));
+          }
           break;
         }
         case 'roundEnd':
+          if (!quiet && e.winner !== 'draw' && s.fighters[e.winner].health === getFighter(s.fighters[e.winner].charId).maxHealth) this.time.delayedCall(1500, () => hud.quip(quip('perfect'), true));
+          if (!quiet && e.winner === 'draw') hud.quip(quip('draw'), true);
           if (!quiet && e.winner !== 'draw' && s.phase !== 'MATCH_END') {
             const n = (this.hooks.names ?? s.fighters.map((x) => getFighter(x.charId).name))[e.winner];
             this.time.delayedCall(900, () => hud.banner(`${n} WINS`, '', 1400));
@@ -245,6 +389,7 @@ export class StageScene extends Phaser.Scene {
           if (quiet) break;
           const names = this.hooks.names ?? s.fighters.map((x) => getFighter(x.charId).name);
           const w = e.winner === 'draw' ? 'DRAW' : `${names[e.winner]} WINS`;
+          if (!e.fatality && e.winner !== 'draw' && s.finisher === null && s.round > 1) this.time.delayedCall(900, () => hud.quip(quip('noFin'), true));
           this.time.delayedCall(e.fatality ? 200 : 600, () => { hud.banner(w, e.fatality ? 'FLAWLESS STYLE' : '', 2000); sfx.play('win'); });
           break;
         }

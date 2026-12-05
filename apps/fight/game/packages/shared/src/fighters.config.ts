@@ -18,31 +18,31 @@ const normals = (o: Partial<Record<MoveId, Partial<MoveData>>> = {}): Record<Mov
       startupFrames: 4, activeFrames: 3, recoveryFrames: 8,
       damage: 40, chipDamage: 0, hitstun: 14, blockstun: 10, knockback: 400,
       hitLevel: 'HIGH', hitbox: { x: 30, y: 130, w: 60, h: 20 },
-      cancelableInto: ['lp', 'hp', 'special1', 'special2'],
+      cancelableInto: ['lp', 'hp', 'lk', 'hk', 'uppercut', 'special1', 'special2', 'special3'],
     },
     hp: {
       startupFrames: 6, activeFrames: 3, recoveryFrames: 14,
       damage: 60, chipDamage: 0, hitstun: 18, blockstun: 12, knockback: 600,
       hitLevel: 'HIGH', hitbox: { x: 30, y: 130, w: 70, h: 24 },
-      cancelableInto: ['special1', 'special2'],
+      cancelableInto: ['hk', 'uppercut', 'special1', 'special2', 'special3'],
     },
     lk: {
       startupFrames: 6, activeFrames: 4, recoveryFrames: 12,
       damage: 55, chipDamage: 0, hitstun: 16, blockstun: 12, knockback: 500,
       hitLevel: 'MID', hitbox: { x: 30, y: 60, w: 75, h: 24 },
-      cancelableInto: ['special1', 'special2'],
+      cancelableInto: ['hp', 'hk', 'sweep', 'special1', 'special2', 'special3'],
     },
     hk: {
       startupFrames: 9, activeFrames: 4, recoveryFrames: 18,
       damage: 75, chipDamage: 0, hitstun: 20, blockstun: 14, knockback: 800,
       hitLevel: 'HIGH', hitbox: { x: 35, y: 120, w: 85, h: 28 },
-      cancelableInto: [],
+      cancelableInto: ['special1', 'special2', 'special3'],
     },
     uppercut: {
-      startupFrames: 7, activeFrames: 4, recoveryFrames: 24,
-      damage: 140, chipDamage: 10, hitstun: 0, blockstun: 14, knockback: 300,
+      startupFrames: 7, activeFrames: 4, recoveryFrames: 18,
+      damage: 130, chipDamage: 10, hitstun: 0, blockstun: 14, knockback: 300,
       hitLevel: 'MID', hitbox: { x: 20, y: 60, w: 50, h: 130 },
-      cancelableInto: [], knockdown: true, launch: { vx: 300, vy: 1800 }, hitstop: 10,
+      cancelableInto: [], knockdown: true, launch: { vx: 200, vy: 2000 }, hitstop: 10,
     },
     sweep: {
       startupFrames: 8, activeFrames: 4, recoveryFrames: 22,
@@ -75,6 +75,13 @@ const normals = (o: Partial<Record<MoveId, Partial<MoveData>>> = {}): Record<Mov
       hitLevel: 'MID', hitbox: { x: 20, y: 60, w: 60, h: 90 },
       cancelableInto: [], knockdown: true, launch: { vx: 400, vy: 1000 }, dash: { speed: 1400 },
     },
+    special3: {
+      // Rising Flame: reversal uppercut, invulnerable start, launches
+      startupFrames: 4, activeFrames: 10, recoveryFrames: 28,
+      damage: 120, chipDamage: 18, hitstun: 0, blockstun: 18, knockback: 300,
+      hitLevel: 'MID', hitbox: { x: 10, y: 40, w: 70, h: 170 },
+      cancelableInto: [], knockdown: true, launch: { vx: 250, vy: 2100 }, invulnFrames: 7, rise: 1500, hitstop: 9,
+    },
   };
   for (const k of Object.keys(o) as MoveId[]) base[k] = { ...base[k], ...o[k] } as MoveData;
   return base;
@@ -95,8 +102,13 @@ export const FIGHTERS: Record<string, FighterDef> = {
     specials: [
       { move: 'special1', motion: ['D', 'F'], button: Btn.HP }, // Fireball
       { move: 'special2', motion: ['B', 'F'], button: Btn.LK }, // Flame Dash
+      { move: 'special3', motion: ['F', 'D', 'DF'], button: Btn.HP }, // Rising Flame
     ],
-    fatality: { motion: ['F', 'N', 'F', 'D'], button: Btn.HP, range: 140, name: 'Inferno' },
+    finishers: [
+      { motion: ['F', 'N', 'F', 'D'], button: Btn.HP, range: 140, name: 'Inferno', kind: 'burn' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+    ],
   },
   frost: {
     id: 'frost',
@@ -116,6 +128,13 @@ export const FIGHTERS: Record<string, FighterDef> = {
         damage: 30, chipDamage: 0, startupFrames: 16, recoveryFrames: 26, hitstun: 0, knockback: 0,
         projectile: { speed: 700, box: { x: 50, y: 115, w: 36, h: 36 }, lifetime: 150, freezeFrames: 70 },
       },
+      special3: {
+        // Ice Spike: spikes erupt from the floor at mid range (no projectile slot)
+        startupFrames: 18, activeFrames: 6, recoveryFrames: 22, invulnFrames: 0, rise: 0,
+        damage: 95, chipDamage: 12, blockstun: 16, knockback: 200, hitstop: 8,
+        hitLevel: 'MID', hitbox: { x: 120, y: 0, w: 80, h: 120 },
+        launch: { vx: 150, vy: 1500 },
+      },
       special2: {
         // Ice Slide: low-hitting gap closer
         startupFrames: 6, activeFrames: 16, damage: 90,
@@ -126,8 +145,13 @@ export const FIGHTERS: Record<string, FighterDef> = {
     specials: [
       { move: 'special1', motion: ['D', 'F'], button: Btn.LP }, // Ice Orb
       { move: 'special2', motion: ['D', 'B'], button: Btn.LK }, // Ice Slide
+      { move: 'special3', motion: ['D', 'N', 'D'], button: Btn.HK }, // Ice Spike
     ],
-    fatality: { motion: ['D', 'F', 'D'], button: Btn.LK, range: 140, name: 'Shatter' },
+    finishers: [
+      { motion: ['D', 'F', 'D'], button: Btn.LK, range: 140, name: 'Shatter', kind: 'shatter' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+    ],
   },
 };
 
