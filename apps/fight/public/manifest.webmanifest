@@ -1,0 +1,11 @@
+{
+  "name": "Arena Rumble",
+  "short_name": "Rumble",
+  "description": "16-bit arcade 1v1 fighter. Play online with friends or vs CPU.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0a12",
+  "theme_color": "#0b0a12",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

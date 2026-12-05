@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0a12" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <title>Arena Rumble</title>
+  <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
+  <script type="module" crossorigin src="./assets/index-ehM4FmaK.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CADp85vz.css">
+</head>
+<body>
+  <div id="app">
+    <div id="game"></div>
+    <div id="hud" hidden>
+      <div class="bars">
+        <div class="side p1"><div class="name" id="n1"></div><div class="bar"><div class="lag" id="lag1"></div><div class="hp" id="hp1"></div></div><div class="wins" id="w1"></div></div>
+        <div class="timer" id="timer">99</div>
+        <div class="side p2"><div class="name" id="n2"></div><div class="bar"><div class="lag" id="lag2"></div><div class="hp" id="hp2"></div></div><div class="wins" id="w2"></div></div>
+      </div>
+      <div class="ping" id="ping" hidden></div>
+      <div class="banner" id="banner"></div>
+      <div class="sub" id="sub"></div>
+      <button class="pause-btn" id="pauseBtn" aria-label="Пауза">II</button>
+    </div>
+    <div id="pad" hidden>
+      <div id="dpad"><div class="ring"></div><div class="knob" id="knob"></div></div>
+      <div id="btns">
+        <button data-b="HP">HP</button><button data-b="HK">HK</button>
+        <button data-b="LP">LP</button><button data-b="LK">LK</button>
+        <button data-b="BLK" class="blk">BLK</button><button data-b="SP" class="sp">SP</button>
+      </div>
+    </div>
+    <div id="screen"></div>
+    <div id="rotate"><div class="phone"></div><p>Поверни телефон горизонтально</p></div>
+  </div>
+  <script>/* Cloudflare Web Analytics (cookieless), production hosts only */if(/(^|\.)bonaidea\.pro$/.test(location.hostname)){var s=document.createElement("script");s.defer=1;s.src="https://static.cloudflareinsights.com/beacon.min.js";s.setAttribute("data-cf-beacon",'{"token":"1ae9b51422754e14b537a7117a90399e","spa":true}');document.body.appendChild(s)}</script>
+</body>
+</html>

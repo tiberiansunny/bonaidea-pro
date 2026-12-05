@@ -1,0 +1,16 @@
+{
+  "name": "arena-rumble",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["packages/shared", "packages/client", "packages/server"],
+  "scripts": {
+    "build": "npm run build -w packages/shared",
+    "test": "npm run test -w packages/shared",
+    "typecheck": "npm run typecheck -w packages/shared"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

@@ -56,4 +56,17 @@ export const lab: LabItem[] = [
     health: 'maister',
     preview: '/media/lab/maister',
   },
+  {
+    t: 'Arena Rumble',
+    d: 'A 16-bit arcade fighter for phones: vs CPU or online rooms for up to 8 friends with live spectating and tournaments.',
+    url: 'https://fight.bonaidea.pro',
+    tg: 'mkfight_bot',
+    tags: ['Deterministic netcode', 'Cloudflare Durable Objects', 'Phaser 3'],
+    status: 'beta',
+    langs: ['uk'],
+    kind: 'fighting game',
+    on: 'telegram · web',
+    price: 'free',
+    since: 'dec 2026',
+  },
 ];

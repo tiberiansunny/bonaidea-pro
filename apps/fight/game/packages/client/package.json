@@ -1,0 +1,19 @@
+{
+  "name": "@ak/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ak/shared": "0.1.0",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

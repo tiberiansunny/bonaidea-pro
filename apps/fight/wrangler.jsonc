@@ -1,0 +1,16 @@
+{
+  "name": "bona-fight",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "routes": [{ "pattern": "fight.bonaidea.pro", "custom_domain": true }],
+  // Prebuilt client (game/release.sh). Worker handles /ws, /bot, /health, /api/*.
+  "assets": { "directory": "public", "binding": "ASSETS", "not_found_handling": "none" },
+  // One Durable Object per room code (lobby ≤8, 1v1 matches, input relay). SQLite class = free plan.
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }],
+  // Central analytics (see worker track.js). Free plan: 100k points/day.
+  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "bona_events" }],
+  "vars": { "APP_URL": "https://fight.bonaidea.pro", "ADMIN_IDS": "373420450" }
+  // Секрет BOT_TOKEN (@mkfight_bot) — лише в дашборді Cloudflare.
+}

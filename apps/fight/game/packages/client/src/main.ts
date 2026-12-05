@@ -1,0 +1,387 @@
+import Phaser from 'phaser';
+import { FIGHTER_IDS, getFighter, randomRoomCode, normalizeRoomCode, type MatchStartMsg, type RoomSnapshot, type ServerMsg } from '@ak/shared';
+import { sfx } from './audio/sfx';
+import { setAnalyticsContext, track, uid } from './analytics';
+import { Controls } from './input/controls';
+import { NetSession, RoomLink } from './net';
+import { DemoAI, LocalVsAI, Training, type DummyMode } from './session';
+import { StageScene, VIEW_H, VIEW_W } from './stage';
+import { closingGuard, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
+import { hud } from './ui/hud';
+import type { Difficulty } from './ai';
+
+initTelegram();
+const entry = entryParams();
+const user = tgUser();
+setAnalyticsContext({ ref: entry.ref, tgId: user?.id ?? null, initData: tg()?.initData ?? '' });
+track('open', { tg: user ? 1 : 0 });
+
+// ───────── persistent prefs ─────────
+const store = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem(`ar.${user?.id ?? 'web'}.${k}`); return v ? JSON.parse(v) as T : d; } catch { return d; } },
+  set(k: string, v: unknown): void { try { localStorage.setItem(`ar.${user?.id ?? 'web'}.${k}`, JSON.stringify(v)); } catch { /* */ } },
+};
+const prefs = {
+  name: store.get('name', user?.name ?? ''),
+  char: store.get('char', 'pyro'),
+  difficulty: store.get<Difficulty>('difficulty', 'normal'),
+  sound: store.get('sound', true),
+  voice: store.get('voice', true),
+  blood: store.get('blood', true),
+};
+const savePrefs = () => Object.entries(prefs).forEach(([k, v]) => store.set(k, v));
+sfx.muted = !prefs.sound;
+sfx.announcer = prefs.voice;
+
+const controls = new Controls();
+const screenEl = document.getElementById('screen')!;
+let stage!: StageScene;
+let link: RoomLink | null = null;
+
+// ───────── Phaser ─────────
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: VIEW_W,
+  height: VIEW_H,
+  backgroundColor: '#0b0a12',
+  pixelArt: true,
+  antialias: false,
+  roundPixels: false,
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  fps: { target: 60, smoothStep: false },
+  input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+  scene: [StageScene],
+  audio: { noAudio: true },
+});
+
+game.events.once('stage-ready', (s: StageScene) => {
+  stage = s;
+  (window as unknown as { __stage: StageScene }).__stage = s;
+  stage.fxBlood(prefs.blood);
+  if (entry.room) openRoom(entry.room); else mainMenu();
+});
+
+// unlock audio on first touch (mobile autoplay policy)
+const unlock = () => { sfx.unlock(); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); };
+addEventListener('pointerdown', unlock);
+addEventListener('keydown', unlock);
+
+// ───────── helpers ─────────
+function h(html: string): void { screenEl.innerHTML = html; }
+function on(sel: string, fn: (el: HTMLElement) => void, ev = 'click'): void {
+  screenEl.querySelectorAll<HTMLElement>(sel).forEach((el) => el.addEventListener(ev, () => { sfx.play('select'); haptic(); fn(el); }));
+}
+function esc(s: string): string { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!); }
+
+function demo(): void {
+  stage.demo = true;
+  hud.show(false);
+  controls.showPad(false);
+  const chars: [string, string] = [FIGHTER_IDS[0]!, FIGHTER_IDS[1]!];
+  stage.start({ chars, skipIntro: true }, new DemoAI(), { onEnd: () => demo() });
+}
+
+function playMatch(start: () => void): void {
+  stage.demo = false;
+  h('');
+  hud.show(true);
+  controls.showPad(true);
+  closingGuard(true);
+  start();
+}
+
+function leaveToMenu(): void {
+  link?.close();
+  link = null;
+  closingGuard(false);
+  history.replaceState(null, '', location.pathname);
+  mainMenu();
+}
+
+// ───────── screens ─────────
+function mainMenu(): void {
+  demo();
+  h(`<div class="panel">
+    <div class="title">ARENA RUMBLE</div>
+    <div class="tag">16-BIT ARCADE FIGHTER · 1 НА 1</div>
+    <div class="menu">
+      <button class="btn gold" id="vsai">1 ГРАВЕЦЬ</button>
+      <button class="btn" id="online">ГРА З ДРУЗЯМИ</button>
+      <button class="btn" id="train">ТРЕНУВАННЯ</button>
+      <button class="btn" id="opts">НАЛАШТУВАННЯ</button>
+    </div>
+    <div class="muted">${Controls.isTouch ? 'Ліворуч — джойстик, праворуч — удари. SP — спецприйом.' : 'Стрілки/WASD · U J I K — удари · L/Пробіл — блок · O — спец'}</div>
+  </div>`);
+  on('#vsai', () => charSelect('ai'));
+  on('#online', () => onlineMenu());
+  on('#train', () => charSelect('train'));
+  on('#opts', () => options());
+}
+
+function charCards(selected: string): string {
+  return `<div class="chars">${FIGHTER_IDS.map((id) => {
+    const f = getFighter(id);
+    const desc = id === 'pyro' ? 'Вогонь · вогняна куля, ривок' : 'Лід · крижана сфера (заморожує), підкат';
+    return `<div class="char ${id === selected ? 'sel' : ''}" data-id="${id}"><div style="height:56px;display:flex;align-items:center;justify-content:center;font-size:30px">${id === 'pyro' ? '🔥' : '❄️'}</div><div class="cn">${f.name.toUpperCase()}</div><div class="small" style="margin-top:6px;opacity:.7;line-height:1.5">${desc}</div></div>`;
+  }).join('')}</div>`;
+}
+
+function charSelect(mode: 'ai' | 'train'): void {
+  let pick = prefs.char;
+  let diff = prefs.difficulty;
+  const render = () => {
+    h(`<div class="panel">
+      <div class="title" style="font-size:20px">ОБЕРИ БІЙЦЯ</div>
+      ${charCards(pick)}
+      ${mode === 'ai' ? `<div class="menu row">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="btn ${d === diff ? 'sel' : ''}" data-d="${d}">${{ easy: 'ЛЕГКО', normal: 'НОРМА', hard: 'ВАЖКО' }[d]}</button>`).join('')}</div>` : ''}
+      <div class="row2"><button class="btn" id="back">НАЗАД</button><button class="btn gold" id="go">БІЙ!</button></div>
+    </div>`);
+    on('.char', (el) => { pick = el.dataset.id!; render(); });
+    on('[data-d]', (el) => { diff = el.dataset.d as Difficulty; render(); });
+    on('#back', () => mainMenu());
+    on('#go', () => {
+      prefs.char = pick; prefs.difficulty = diff; savePrefs();
+      const cpu = FIGHTER_IDS.find((x) => x !== pick) ?? pick;
+      if (mode === 'ai') startVsAI(pick, cpu, diff);
+      else startTraining(pick, cpu);
+    });
+  };
+  render();
+}
+
+function startVsAI(p: string, cpu: string, diff: Difficulty): void {
+  track('match_ai', { char: p, diff });
+  playMatch(() => stage.start({ chars: [p, cpu] }, new LocalVsAI(controls, diff), {
+    names: [prefs.name || getFighter(p).name, `CPU ${getFighter(cpu).name}`],
+    onEnd: (s) => {
+      track('match_ai_end', { win: s.winner === 0 ? 1 : 0, finisher: s.fatality ? 1 : 0 });
+      afterLocal(() => startVsAI(p, cpu, diff), s.winner === 0);
+    },
+  }));
+}
+
+function afterLocal(again: () => void, won: boolean): void {
+  controls.showPad(false);
+  h(`<div class="panel"><div class="title" style="font-size:22px">${won ? 'ПЕРЕМОГА!' : 'ПОРАЗКА'}</div>
+    <div class="menu"><button class="btn gold" id="again">РЕВАНШ</button><button class="btn" id="chars">ІНШИЙ БОЄЦЬ</button><button class="btn" id="menu">МЕНЮ</button></div></div>`);
+  on('#again', again);
+  on('#chars', () => charSelect('ai'));
+  on('#menu', () => { hud.show(false); mainMenu(); });
+}
+
+function startTraining(p: string, cpu: string): void {
+  const src = new Training(controls);
+  let boxes = true;
+  playMatch(() => stage.start({ chars: [p, cpu], skipIntro: true }, src, { names: ['ТИ', 'МАНЕКЕН'], showHitboxes: boxes }));
+  const bar = document.createElement('div');
+  bar.className = 'panel';
+  bar.style.cssText = 'position:absolute;top:70px;left:50%;transform:translateX(-50%);padding:6px 8px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:96vw';
+  const modes: [DummyMode, string][] = [['stand', 'СТОЇТЬ'], ['crouch', 'ПРИСІД'], ['block', 'БЛОК'], ['blockLow', 'НИЗ.БЛОК'], ['jump', 'СТРИБКИ'], ['cpu', 'CPU']];
+  bar.innerHTML = modes.map(([m, l]) => `<button class="btn small" data-m="${m}" style="padding:7px">${l}</button>`).join('') +
+    `<button class="btn small" id="hb" style="padding:7px">ХІТБОКСИ</button><button class="btn small" id="ex" style="padding:7px">ВИХІД</button>`;
+  screenEl.appendChild(bar);
+  const mark = () => bar.querySelectorAll<HTMLElement>('[data-m]').forEach((b) => b.classList.toggle('sel', b.dataset.m === src.dummy));
+  mark();
+  bar.querySelectorAll<HTMLElement>('[data-m]').forEach((b) => b.addEventListener('click', () => { src.dummy = b.dataset.m as DummyMode; mark(); }));
+  bar.querySelector('#hb')!.addEventListener('click', () => { boxes = !boxes; (stage as unknown as { hooks: { showHitboxes: boolean } }).hooks.showHitboxes = boxes; });
+  bar.querySelector('#ex')!.addEventListener('click', () => { hud.show(false); closingGuard(false); mainMenu(); });
+}
+
+function options(): void {
+  const t = (b: boolean) => (b ? 'УВІМК' : 'ВИМК');
+  h(`<div class="panel"><div class="title" style="font-size:20px">НАЛАШТУВАННЯ</div>
+    <div class="menu">
+      <label class="small" style="text-align:left">ІМ'Я В ЛОБІ<br><input class="code-in" id="nm" maxlength="16" style="width:100%;font-size:14px;letter-spacing:1px;margin-top:6px" value="${esc(prefs.name)}"></label>
+      <button class="btn" id="snd">ЗВУК: ${t(prefs.sound)}</button>
+      <button class="btn" id="vc">ДИКТОР: ${t(prefs.voice)}</button>
+      <button class="btn" id="bl">КРОВ: ${t(prefs.blood)}</button>
+      <button class="btn gold" id="ok">ГОТОВО</button>
+    </div></div>`);
+  on('#snd', () => { prefs.sound = !prefs.sound; sfx.muted = !prefs.sound; savePrefs(); options(); });
+  on('#vc', () => { prefs.voice = !prefs.voice; sfx.announcer = prefs.voice; savePrefs(); options(); });
+  on('#bl', () => { prefs.blood = !prefs.blood; stage.fxBlood(prefs.blood); savePrefs(); options(); });
+  on('#ok', () => { prefs.name = (screenEl.querySelector<HTMLInputElement>('#nm')!.value || '').trim().slice(0, 16); savePrefs(); mainMenu(); });
+}
+
+// ───────── online ─────────
+function onlineMenu(): void {
+  h(`<div class="panel"><div class="title" style="font-size:20px">ГРА З ДРУЗЯМИ</div>
+    <div class="tag">Кімната до 8 людей · бої 1 на 1 · турнір або «переможець лишається»</div>
+    <div class="menu">
+      <button class="btn gold" id="create">СТВОРИТИ КІМНАТУ</button>
+      <div class="row2"><input class="code-in" id="code" maxlength="4" placeholder="КОД" autocomplete="off"><button class="btn" id="join">УВІЙТИ</button></div>
+      <button class="btn" id="back">НАЗАД</button>
+    </div><div class="status" id="st"></div></div>`);
+  on('#create', () => openRoom(randomRoomCode()));
+  on('#join', () => {
+    const c = normalizeRoomCode(screenEl.querySelector<HTMLInputElement>('#code')!.value);
+    if (c) openRoom(c); else screenEl.querySelector('#st')!.textContent = 'Код — 4 символи';
+  });
+  on('#back', () => mainMenu());
+}
+
+function myName(): string {
+  return prefs.name || user?.name || `Гравець ${uid().slice(0, 3).toUpperCase()}`;
+}
+
+function openRoom(code: string): void {
+  link?.close();
+  const pid = `${user ? `tg${user.id}` : uid()}`;
+  link = new RoomLink(code, () => ({ t: 'hello', pid, name: myName(), char: prefs.char }));
+  history.replaceState(null, '', `${location.pathname}?room=${code}`);
+  track('room_join', { code });
+  const l = link;
+  l.onStatus = () => { if (!stage.state || stage.demo) lobby(l); };
+  l.on((m: ServerMsg) => onServer(l, m));
+  if (stage.demo || !stage.state) demo();
+  lobby(l);
+}
+
+let currentMatchId = 0;
+
+function onServer(l: RoomLink, m: ServerMsg): void {
+  if (l !== link) return;
+  switch (m.t) {
+    case 'welcome':
+    case 'room':
+      if (stage.demo || !stage.state || m.room.phase !== 'match' || currentMatchId === 0) {
+        if (m.room.phase !== 'match' || !inMatchView) lobby(l);
+      }
+      break;
+    case 'matchStart': startNetMatch(l, m); break;
+    case 'matchEnd':
+      track('match_net_end', { forfeit: m.forfeit ? 1 : 0 });
+      if (m.forfeit) hud.banner('СУПЕРНИК ВИЙШОВ', '', 2000);
+      setTimeout(() => { inMatchView = false; currentMatchId = 0; stage.stop(); lobby(l); }, m.forfeit ? 2000 : 2600);
+      break;
+    case 'desync': console.warn('desync at frame', m.f); break;
+    case 'error': h(`<div class="panel"><div class="status">${esc(m.msg)}</div><button class="btn" id="back">МЕНЮ</button></div>`); on('#back', leaveToMenu); break;
+  }
+}
+
+let inMatchView = false;
+
+function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
+  currentMatchId = m.matchId;
+  inMatchView = true;
+  const room = l.room;
+  const nameOf = (id: string) => room?.members.find((x) => x.id === id)?.name ?? '?';
+  const session = new NetSession(l, m, controls);
+  const playing = session.localSlot !== null;
+  track('match_net', { role: playing ? 'player' : 'spectator' });
+  playMatch(() => {
+    stage.start({ chars: m.chars, seed: m.seed }, session, {
+      names: [nameOf(m.p1), nameOf(m.p2)],
+      onEnd: (s) => {
+        if (playing) l.send({ t: 'result', matchId: m.matchId, winner: s.winner ?? 'draw' });
+      },
+    });
+  });
+  controls.showPad(playing);
+  if (!playing) hud.banner('ГЛЯДАЧ', `${nameOf(m.p1)} vs ${nameOf(m.p2)}`, 2500);
+}
+
+function bracketHtml(r: RoomSnapshot): string {
+  const nm = (id: string | null) => (id ? esc(r.members.find((m) => m.id === id)?.name ?? '—') : '—');
+  if (r.mode === 'tournament' && r.bracket) {
+    return `<div style="display:flex;gap:10px;justify-content:center;margin:10px 0;overflow-x:auto">${r.bracket.map((round, ri) =>
+      `<div style="display:flex;flex-direction:column;justify-content:space-around;gap:6px;min-width:110px"><div class="small" style="opacity:.6">${ri === r.bracket!.length - 1 ? 'ФІНАЛ' : `РАУНД ${ri + 1}`}</div>${round.map((bm) =>
+        `<div class="small" style="border:2px solid #555;padding:5px;text-align:left;line-height:1.8;${r.current && bm.a === r.current.p1 && bm.b === r.current.p2 ? 'border-color:var(--gold)' : ''}">
+          <div style="${bm.winner && bm.winner === bm.a ? 'color:var(--gold)' : bm.winner ? 'opacity:.45' : ''}">${nm(bm.a)}</div>
+          <div style="${bm.winner && bm.winner === bm.b ? 'color:var(--gold)' : bm.winner ? 'opacity:.45' : ''}">${nm(bm.b)}</div></div>`).join('')}</div>`).join('')}</div>`;
+  }
+  if (r.mode === 'koth' && r.queue.length) {
+    return `<div class="small" style="margin:10px 0;line-height:2">👑 ${nm(r.queue[0] ?? null)}<br>Черга: ${r.queue.slice(1).map(nm).join(' → ') || '—'}</div>`;
+  }
+  return '';
+}
+
+function lobby(l: RoomLink): void {
+  if (inMatchView) return;
+  stage.demo || demo();
+  hud.show(false);
+  controls.showPad(false);
+  closingGuard(false);
+  const r = l.room;
+  const links = shareLinks(l.code);
+  if (!r) {
+    h(`<div class="panel"><div class="tag">КІМНАТА</div><div class="code">${l.code}</div><div class="status">${l.status === 'closed' ? 'Немає з’єднання, пробуємо ще…' : 'Підключення…'}</div><button class="btn" id="leave">НАЗАД</button></div>`);
+    on('#leave', leaveToMenu);
+    return;
+  }
+  const me = r.members.find((m) => m.id === l.you);
+  const host = !!me?.host;
+  const players = r.members.filter((m) => m.online);
+  const phaseText: Record<RoomSnapshot['phase'], string> = {
+    lobby: host ? (players.length < 2 ? 'Чекаємо хоча б одного суперника…' : 'Можна починати!') : 'Хост запустить гру',
+    intermission: r.current ? '' : 'Наступний бій зараз почнеться…',
+    match: 'Йде бій…',
+    results: r.champion ? `🏆 ЧЕМПІОН: ${esc(r.members.find((m) => m.id === r.champion)?.name ?? '')}` : 'Завершено',
+  };
+  h(`<div class="panel" style="min-width:min(92vw,520px)">
+    <div class="tag" style="margin-bottom:4px">КІМНАТА · ${players.length}/8</div>
+    <div class="code">${l.code}</div>
+    <div class="row2" style="margin-top:0">
+      <button class="btn small" id="share">ЗАПРОСИТИ</button>
+      <button class="btn small" id="copy">КОПІЮВАТИ ПОСИЛАННЯ</button>
+    </div>
+    <div class="menu row" style="margin:12px 0 6px">
+      ${FIGHTER_IDS.map((id) => `<button class="btn small ${me?.char === id ? 'sel' : ''}" data-c="${id}">${id === 'pyro' ? '🔥' : '❄️'} ${getFighter(id).name.toUpperCase()}</button>`).join('')}
+    </div>
+    <div style="text-align:left;margin:8px 0;font-size:9px;line-height:2.1">${r.members.map((m) =>
+      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${m.char === 'pyro' ? '🔥' : '❄️'} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
+    </div>
+    ${bracketHtml(r)}
+    ${host && (r.phase === 'lobby' || r.phase === 'results') ? `
+      <div class="menu row"><button class="btn small ${r.mode === 'tournament' ? 'sel' : ''}" data-mode="tournament">ТУРНІР</button><button class="btn small ${r.mode === 'koth' ? 'sel' : ''}" data-mode="koth">ПЕРЕМОЖЕЦЬ ЛИШАЄТЬСЯ</button></div>
+      <button class="btn gold" id="start" style="margin-top:10px;width:100%" ${players.length < 2 ? 'disabled' : ''}>${r.phase === 'results' ? 'НОВИЙ РАУНД' : 'ПОЧАТИ'}</button>` :
+      `<div class="small" style="opacity:.7">Режим: ${r.mode === 'tournament' ? 'ТУРНІР' : 'ПЕРЕМОЖЕЦЬ ЛИШАЄТЬСЯ'}</div>`}
+    <div class="status">${phaseText[r.phase]}</div>
+    <button class="btn small" id="leave">ВИЙТИ</button>
+  </div>`);
+  on('[data-c]', (el) => { prefs.char = el.dataset.c!; savePrefs(); l.send({ t: 'pick', char: prefs.char }); });
+  on('[data-mode]', (el) => l.send({ t: 'mode', mode: el.dataset.mode as 'tournament' | 'koth' }));
+  on('#start', () => l.send({ t: 'start' }));
+  on('#leave', leaveToMenu);
+  on('#copy', async (el) => {
+    try { await navigator.clipboard.writeText(tg() ? links.tg : links.web); el.textContent = 'СКОПІЙОВАНО ✓'; } catch { prompt('Посилання', links.web); }
+  });
+  on('#share', () => {
+    const text = `Битва в Arena Rumble! Кімната ${l.code}`;
+    const w = tg();
+    if (w?.openTelegramLink) w.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(links.tg)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) void navigator.share({ title: 'Arena Rumble', text, url: links.web }).catch(() => {});
+    else void navigator.clipboard?.writeText(links.web);
+  });
+}
+
+// pause button (local modes) / leave (online)
+document.getElementById('pauseBtn')!.addEventListener('click', () => {
+  if (!stage?.state || stage.demo) return;
+  const online = !!link && inMatchView;
+  stage.paused = !online;
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.innerHTML = `<div class="title" style="font-size:18px">${online ? 'МЕНЮ' : 'ПАУЗА'}</div><div class="menu">
+    <button class="btn gold" id="res">ПРОДОВЖИТИ</button><button class="btn" id="quit">${online ? 'ВИЙТИ З КІМНАТИ' : 'В МЕНЮ'}</button></div>`;
+  screenEl.innerHTML = '';
+  screenEl.appendChild(panel);
+  panel.querySelector('#res')!.addEventListener('click', () => { stage.paused = false; screenEl.innerHTML = ''; });
+  panel.querySelector('#quit')!.addEventListener('click', () => { stage.paused = false; inMatchView = false; currentMatchId = 0; stage.stop(); hud.show(false); leaveToMenu(); });
+});
+
+// fullscreen on first interaction for mobile web (not inside Telegram, which handles it)
+if (!tg() && Controls.isTouch) {
+  const fs = () => {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    if (!document.fullscreenElement) (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.())?.catch?.(() => {});
+    void (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+    removeEventListener('pointerup', fs);
+  };
+  addEventListener('pointerup', fs);
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
