@@ -91,7 +91,7 @@ const normals = (o: Partial<Record<MoveId, Partial<MoveData>>> = {}): Record<Mov
 export const FIGHTERS: Record<string, FighterDef> = {
   pyro: {
     id: 'pyro',
-    name: 'Pyro',
+    name: 'Кочегар',
     maxHealth: 1000,
     walkFwd: 360,
     walkBack: 280,
@@ -106,14 +106,14 @@ export const FIGHTERS: Record<string, FighterDef> = {
       { move: 'special3', motion: ['F', 'D', 'DF'], button: Btn.HP }, // Rising Flame
     ],
     finishers: [
-      { motion: ['F', 'N', 'F', 'D'], button: Btn.HP, range: 140, name: 'Inferno', kind: 'burn' },
-      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
-      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+      { motion: ['F', 'N', 'F', 'D'], button: Btn.HP, range: 140, name: 'Топка', kind: 'burn' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Селфі на пам’ять', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Дзвінок здалеку', kind: 'kick' },
     ],
   },
   frost: {
     id: 'frost',
-    name: 'Frost',
+    name: 'Холодильщик',
     maxHealth: 1000,
     walkFwd: 330,
     walkBack: 300,
@@ -149,14 +149,14 @@ export const FIGHTERS: Record<string, FighterDef> = {
       { move: 'special3', motion: ['D', 'N', 'D'], button: Btn.HK }, // Ice Spike
     ],
     finishers: [
-      { motion: ['D', 'F', 'D'], button: Btn.LK, range: 140, name: 'Shatter', kind: 'shatter' },
-      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
-      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+      { motion: ['D', 'F', 'D'], button: Btn.LK, range: 140, name: 'Глибока заморозка', kind: 'shatter' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Селфі на пам’ять', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Дзвінок здалеку', kind: 'kick' },
     ],
   },
   granny: {
     id: 'granny',
-    name: 'Granny',
+    name: 'Баба Галя',
     maxHealth: 1050,
     walkFwd: 290,
     walkBack: 250,
@@ -192,9 +192,9 @@ export const FIGHTERS: Record<string, FighterDef> = {
       { move: 'special3', motion: ['D', 'N', 'D'], button: Btn.LP }, // Pension Plop
     ],
     finishers: [
-      { motion: ['F', 'B', 'F'], button: Btn.HP, range: 200, name: 'Giant Slipper', kind: 'slipper' },
-      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
-      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+      { motion: ['F', 'B', 'F'], button: Btn.HP, range: 200, name: 'Капець-велетень', kind: 'slipper' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Селфі на пам’ять', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Дзвінок здалеку', kind: 'kick' },
     ],
   },
 };
@@ -250,8 +250,8 @@ const S3: Record<WorkerSpec['s3'], Partial<MoveData>> = {
 };
 
 const STD_M: WorkerSpec['m'] = [['D', 'F'], Btn.HP, ['B', 'F'], Btn.LK, ['F', 'D', 'DF'], Btn.HP];
-const SELFIE: FinisherDef = { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' };
-const CALL: FinisherDef = { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' };
+const SELFIE: FinisherDef = { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Селфі на пам’ять', kind: 'selfie' };
+const CALL: FinisherDef = { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Дзвінок здалеку', kind: 'kick' };
 
 function worker(w: WorkerSpec): FighterDef {
   const sp = w.speed ?? 0;
@@ -280,7 +280,7 @@ const DROP = (name: string, object: string, motion: MotionToken[] = ['F', 'N', '
   ({ motion, button: button as PressButton, range: 180, name, kind: 'drop', object });
 
 const WORKERS: WorkerSpec[] = [
-  { id: 'master', name: 'Майстер', arch: 'grappler', s3: 'rise', fin: DROP('Ящик з інструментом', 'toolbox') },
+  { id: 'master', name: 'Майстер', arch: 'grappler', s3: 'spike', fin: DROP('Ящик з інструментом', 'toolbox') },
   { id: 'solder', name: 'Паяльник', arch: 'zoner', speed: 1, s3: 'spike',
     m: [['D', 'F'], Btn.LP, ['B', 'F'], Btn.LK, ['D', 'N', 'D'], Btn.HK],
     fin: { motion: ['F', 'N', 'F', 'D'], button: Btn.HP as PressButton, range: 150, name: 'Коротке замикання', kind: 'zap' } },

@@ -1,6 +1,7 @@
 import { traits } from '../chars';
 import { applyIdle, idleAct, type IdleAct } from './idle';
 import { drawIdleProp } from './idleProps';
+import { skillHand } from './skills';
 import Phaser from 'phaser';
 import { FP, type FighterState } from '@ak/shared';
 import { blend, poseFor, sanitize, type Pose } from './pose';
@@ -13,8 +14,8 @@ export interface Look {
   hat?: number; // worker headwear colour
 }
 export const LOOKS: Record<string, Look> = {
-  pyro: { skin: 0xd99a6c, top: 0x2b2b2b, pants: 0x8c2a1c, accent: 0xff8a1f, dark: 0x1a0c08, glow: 0xffa030, style: 'brawler' },
-  frost: { skin: 0xe8c4a8, top: 0xdfeaf2, pants: 0x2a4e78, accent: 0x6fd3ff, dark: 0x0d1a2a, glow: 0x9fe8ff, style: 'hooded' },
+  pyro: { skin: 0xd99a6c, top: 0x8a6a3a, pants: 0x6a2a1c, accent: 0xff8a1f, dark: 0x1a0c08, glow: 0xffa030, style: 'worker', hat: 0x2a2a2a },
+  frost: { skin: 0xe8c4a8, top: 0x7aa4d4, pants: 0x7aa4d4, accent: 0x6fd3ff, dark: 0x0d1a2a, glow: 0x9fe8ff, style: 'worker', hat: 0x2a4e9a },
   granny: { skin: 0xe9b998, top: 0x6b3f7a, pants: 0x8a7f74, accent: 0xd8364a, dark: 0x1a0f14, glow: 0xff7ad8, style: 'granny' },
   master: { skin: 0xd9a07a, top: 0x2a3a6a, pants: 0x2a3a6a, accent: 0xf08a24, dark: 0x10141e, glow: 0xffa040, style: 'worker', hat: 0xf08a24 },
   solder: { skin: 0xe8c0a0, top: 0x3a8a5a, pants: 0x3a3a44, accent: 0x9ad0b0, dark: 0x0e1a14, glow: 0x7af0a0, style: 'worker', hat: 0x6a6a6a },
@@ -37,23 +38,23 @@ interface V { x: number; y: number }
 const xy = (v: V): [number, number] => [v.x, v.y];
 
 /** Cutout rig (AI-painted parts on the procedural skeleton). Fractions are of each part's height. */
-interface CutRig { torso: { neck: number; hip: number }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
+interface CutRig { torso: { neck: number; hip: number; nx?: number; bs?: [number, number]; fs?: [number, number] }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
 export const CUT_RIGS: Record<string, CutRig> = {
-  pyro: { torso: { neck: 0.04, hip: 0.8 }, head: { nx: 0.6, ny: 0.94, h: 50 }, farm: 0.58, shin: 0.89 },
-  frost: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.55, ny: 0.74, h: 50 }, farm: 0.6, shin: 0.87 },
-  granny: { torso: { neck: 0.03, hip: 0.47 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.84 },
-  master: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.84 },
-  solder: { torso: { neck: 0.03, hip: 0.65 }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.84 },
-  librarian: { torso: { neck: 0.03, hip: 0.5 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.84 },
-  welder: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.84 },
-  sergeant: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.84 },
-  sparky: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.84 },
-  stacker: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.84 },
-  inspector: { torso: { neck: 0.03, hip: 0.55 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.88 },
-  cleaner: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.88 },
-  drone: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.84 },
-  cook: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
-  guard: { torso: { neck: 0.03, hip: 0.92 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.84 },
+  pyro: { torso: { neck: 0.03, hip: 0.62, nx: 0.44, bs: [0.17, 0.2], fs: [0.74, 0.17] }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.62, shin: 0.89 },
+  frost: { torso: { neck: 0.03, hip: 0.85, nx: 0.62, bs: [0.47, 0.2], fs: [0.86, 0.18] }, head: { nx: 0.5, ny: 0.93, h: 50 }, farm: 0.62, shin: 0.85 },
+  granny: { torso: { neck: 0.03, hip: 0.47, nx: 0.52, bs: [0.23, 0.15], fs: [0.79, 0.15] }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.84 },
+  master: { torso: { neck: 0.03, hip: 0.85, nx: 0.444, bs: [0.25, 0.27], fs: [0.72, 0.27] }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.84 },
+  solder: { torso: { neck: 0.03, hip: 0.65, nx: 0.441, bs: [0.25, 0.25], fs: [0.76, 0.24] }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.84 },
+  librarian: { torso: { neck: 0.03, hip: 0.5, nx: 0.478, bs: [0.25, 0.17], fs: [0.76, 0.18] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.84 },
+  welder: { torso: { neck: 0.03, hip: 0.85, nx: 0.452, bs: [0.15, 0.23], fs: [0.74, 0.2] }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.84 },
+  sergeant: { torso: { neck: 0.03, hip: 0.85, nx: 0.465, bs: [0.13, 0.28], fs: [0.79, 0.27] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.84 },
+  sparky: { torso: { neck: 0.03, hip: 0.9, nx: 0.458, bs: [0.13, 0.3], fs: [0.82, 0.3] }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.84 },
+  stacker: { torso: { neck: 0.03, hip: 0.9, nx: 0.404, bs: [0.21, 0.32], fs: [0.78, 0.32] }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.84 },
+  inspector: { torso: { neck: 0.03, hip: 0.55, nx: 0.441, bs: [0.28, 0.2], fs: [0.76, 0.2] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.88 },
+  cleaner: { torso: { neck: 0.03, hip: 0.42, nx: 0.459, bs: [0.38, 0.15], fs: [0.7, 0.15] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.88 },
+  drone: { torso: { neck: 0.03, hip: 0.9, nx: 0.475, bs: [0.22, 0.2], fs: [0.78, 0.2] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.84 },
+  cook: { torso: { neck: 0.03, hip: 0.85, nx: 0.47, bs: [0.13, 0.23], fs: [0.8, 0.3] }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
+  guard: { torso: { neck: 0.03, hip: 0.92, nx: 0.435, bs: [0.23, 0.2], fs: [0.73, 0.2] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.84 },
 };
 const PART_ORDER = ['bthigh', 'bshin', 'buarm', 'bfarm', 'fthigh', 'fshin', 'torso', 'head', 'fuarm', 'ffarm'] as const;
 type PartKey = (typeof PART_ORDER)[number];
@@ -104,6 +105,8 @@ export class FighterView {
   private carry: { from: number; k: number } | null = null;
   private lastFeetX = NaN;
   private lastMode = '';
+  /** screen offsets applied to [back, front] arm chains in the cut rig (props held in hands follow them) */
+  armOff: [V, V] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   private modeHit = false;
   /** >0 for one frame when a body slams into the floor (stage spawns dust / shake). */
   bodyImpact = 0;
@@ -513,8 +516,11 @@ export class FighterView {
     }
 
     }
-    if (this.act && this.act.prop !== 'none' && this.act.w > 0.05) {
-      drawIdleProp(useCut ? this.fg : g, this.act, { faw, baw, fae, bae, headC, neck, fla }, pt, s, dir, tick, this.look.dark);
+    const sh = skillHand(f);
+    if (sh) {
+      drawIdleProp(useCut ? this.fg : g, { pose: p, w: 1, prop: sh.prop, u: sh.u, t: sh.t }, { faw, baw, fae, bae, headC, neck, fla }, pt, s, dir, tick, this.look.dark, useCut ? this.armOff : undefined);
+    } else if (this.act && this.act.prop !== 'none' && this.act.w > 0.05) {
+      drawIdleProp(useCut ? this.fg : g, this.act, { faw, baw, fae, bae, headC, neck, fla }, pt, s, dir, tick, this.look.dark, useCut ? this.armOff : undefined);
     }
     // ── status FX ──
     this.placeFace(pt(headC.x, headC.y), pt(neck.x, neck.y), s, dir, flashing, frozen, char);
@@ -577,9 +583,10 @@ export class FighterView {
       if (back) c = mix(c, 0x40304a, 0.38);
       return c;
     };
-    const limb = (k: PartKey, A: V, B: V, aFrac: number, bFrac: number, back: boolean) => {
+    const limb = (k: PartKey, A: V, B: V, aFrac: number, bFrac: number, back: boolean, off: V = { x: 0, y: 0 }) => {
       const im = this.parts[k]!;
-      const a = P(A), b = P(B);
+      const a0 = P(A), b0 = P(B);
+      const a = { x: a0.x + off.x, y: a0.y + off.y }, b = { x: b0.x + off.x, y: b0.y + off.y };
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       const fh = im.frame.height;
       const sc = len / Math.max(1, (bFrac - aFrac) * fh);
@@ -587,22 +594,34 @@ export class FighterView {
         .setRotation(Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2).setScale(sc);
       if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(back));
     };
+    // torso first: its painted shoulders become the arm roots
+    const T = rig.torso;
+    const tim = this.parts.torso!;
+    const th = P(j.hip!), tn = P(j.neck!);
+    const tlen = Math.hypot(tn.x - th.x, tn.y - th.y);
+    const tsc = tlen / Math.max(1, (T.hip - T.neck) * tim.frame.height);
+    const nx = T.nx ?? 0.5;
+    const ox = dir < 0 ? 1 - nx : nx;
+    const trot = Math.atan2(tn.y - th.y, tn.x - th.x) + Math.PI / 2;
+    tim.setVisible(true).setFlipX(dir < 0).setOrigin(ox, T.hip).setPosition(th.x, th.y).setRotation(trot).setScale(tsc);
+    if (flashing) tim.setTintFill(0xffffff); else tim.setTint(tintFor(false));
+    const tw = tim.frame.width * tsc, thh = tim.frame.height * tsc, cr = Math.cos(trot), sr = Math.sin(trot);
+    const onTorso = (u: number, v: number): V => {
+      const x = ((dir < 0 ? 1 - u : u) - ox) * tw, y = (v - T.hip) * thh;
+      return { x: th.x + x * cr - y * sr, y: th.y + x * sr + y * cr };
+    };
+    const shift = (root: V, anchor: [number, number] | undefined): V => {
+      if (!anchor) return { x: 0, y: 0 };
+      const a = onTorso(anchor[0], anchor[1]), r = P(root);
+      return { x: a.x - r.x, y: a.y - r.y };
+    };
+    const offB = shift(j.bsh!, T.bs), offF = shift(j.fsh!, T.fs);
     limb('bthigh', j.bhip!, j.blk!, 0.08, 0.92, true);
     limb('bshin', j.blk!, j.bla!, 0.07, rig.shin, true);
-    limb('buarm', j.bsh!, j.bae!, 0.1, 0.9, true);
-    limb('bfarm', j.bae!, j.baw!, 0.08, rig.farm, true);
+    limb('buarm', j.bsh!, j.bae!, 0.1, 0.9, true, offB);
+    limb('bfarm', j.bae!, j.baw!, 0.08, rig.farm, true, offB);
     limb('fthigh', j.fhip!, j.flk!, 0.08, 0.92, false);
     limb('fshin', j.flk!, j.fla!, 0.07, rig.shin, false);
-    // torso: origin at the hip point, scaled so hip→neck matches the skeleton
-    {
-      const im = this.parts.torso!;
-      const h = P(j.hip!), n = P(j.neck!);
-      const len = Math.hypot(n.x - h.x, n.y - h.y);
-      const sc = len / Math.max(1, (rig.torso.hip - rig.torso.neck) * im.frame.height);
-      im.setVisible(true).setFlipX(dir < 0).setOrigin(0.5, rig.torso.hip).setPosition(h.x, h.y)
-        .setRotation(Math.atan2(n.y - h.y, n.x - h.x) + Math.PI / 2).setScale(sc);
-      if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(false));
-    }
     {
       const im = this.parts.head!;
       const n = P(j.neck!), c = P(j.headC!);
@@ -611,8 +630,9 @@ export class FighterView {
         .setRotation(Math.atan2(c.y - n.y, c.x - n.x) + Math.PI / 2).setScale(sc);
       if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(false));
     }
-    limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, false);
-    limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false);
+    limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, false, offF);
+    limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false, offF);
+    this.armOff = [offB, offF];
     if ((globalThis as { __rigDebug?: boolean }).__rigDebug) {
       const L = (a: V, b: V, c: number) => { const A = P(a), B = P(b); this.fg.lineStyle(2, c, 0.9).lineBetween(A.x, A.y, B.x, B.y); };
       L(j.hip!, j.neck!, 0xffffff); L(j.neck!, j.headC!, 0xffffff);
@@ -624,7 +644,8 @@ export class FighterView {
       // rolling pin in front of the hand
       const fae = j.fae!, faw = j.faw!;
       const dx = faw.x - fae.x, dy = faw.y - fae.y, ln = Math.hypot(dx, dy) || 1;
-      const a = P({ x: faw.x - (dx / ln) * 8, y: faw.y - (dy / ln) * 8 }), b = P({ x: faw.x + (dx / ln) * 42, y: faw.y + (dy / ln) * 42 });
+      const a0 = P({ x: faw.x - (dx / ln) * 8, y: faw.y - (dy / ln) * 8 }), b0 = P({ x: faw.x + (dx / ln) * 42, y: faw.y + (dy / ln) * 42 });
+      const a = { x: a0.x + offF.x, y: a0.y + offF.y }, b = { x: b0.x + offF.x, y: b0.y + offF.y };
       this.fg.lineStyle(13 * s, this.look.dark, 1).lineBetween(a.x, a.y, b.x, b.y);
       this.fg.lineStyle(10 * s, flashing ? 0xffffff : 0xd9b47a, 1).lineBetween(a.x, a.y, b.x, b.y);
       this.fg.lineStyle(3 * s, 0xf2d9a8, 0.7).lineBetween(a.x, a.y - 2 * s, b.x, b.y - 2 * s);

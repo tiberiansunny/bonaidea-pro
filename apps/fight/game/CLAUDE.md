@@ -50,7 +50,9 @@ Hash check every 120 frames → `desync` event. Disconnect → 15 s reconnect wi
 ## Poses
 Joint angles: 0 = limb pointing down, + = toward facing. `sanitize()` enforces anatomical limits (knees bend back only, elbows forward only).
 Floor clamp in fighterView keeps every drawn point above the ground. Check visually after changing poses (qa contact sheet).
-Render-only body life: render/idle.ts (idle fidget after 150 idle frames + intro warm-ups, props in idleProps.ts), render/ragdoll.ts (air tumble, floor impact with bounce, crumple, throw carry arc, finisher victim modes via view.extra.mode). Cut-rig shin fraction = ankle position (keep 0.84–0.89 so soles touch the floor).
+Render-only body life: render/idle.ts (idle fidget after 150 idle frames + intro warm-ups, props in idleProps.ts), render/ragdoll.ts (air tumble, floor impact with bounce, crumple, throw carry arc, finisher victim modes via view.extra.mode). Cut-rig shin fraction = ankle position (keep 0.84–0.89 so soles touch the floor). Arms are anchored at the painted shoulders (`torso.bs/fs`, fractions of the torso frame; `torso.nx` = neck centre).
+Specials: render/skills.ts = per-character pose, hand prop and world event (Thor smash, book stack, БРАК stamp …) + comic text. Attract mode: 10 s idle on the main menu → CPU auto-tournament (main.ts startAttract). Char select runs a `Showcase` source (random specials on a dummy).
+All portraits face right; the VS screen mirrors the right one.
 
 ## Deploy
 `./release.sh` inside apps/fight/game, commit apps/fight, push → Workers Builds (`bona-fight`, root /apps/fight). BOT_TOKEN only in the dashboard.

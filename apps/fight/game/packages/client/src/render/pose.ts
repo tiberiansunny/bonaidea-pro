@@ -1,4 +1,5 @@
 import { traits } from '../chars';
+import { skillPose } from './skills';
 import { getFighter, type FighterState } from '@ak/shared';
 
 /**
@@ -132,6 +133,8 @@ function rawPose(f: FighterState): Pose {
     case 'BLOCKSTUN': return f.blockLow ? POSES.blockLow : { ...POSES.blockHigh, lean: -10 };
     case 'ATTACK':
     case 'SPECIAL': {
+      const sk = skillPose(f);
+      if (sk) return sk;
       const id = f.moveId!;
       if (id === 'jumpKick') return t < 4 ? blend(POSES.jump, POSES.jumpKick, t / 4) : POSES.jumpKick;
       if (id === 'special1') {

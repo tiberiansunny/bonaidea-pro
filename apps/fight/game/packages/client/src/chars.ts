@@ -2,10 +2,10 @@ import { getFighter } from '@ak/shared';
 
 /** Display metadata per fighter (UI only). */
 export const CHAR_UI: Record<string, { icon: string; desc: string; color: string; bio?: string }> = {
-  pyro: { icon: '🔥', desc: 'Вогонь · куля, ривок, злет', color: '#ff8a1f' },
-  frost: { icon: '❄️', desc: 'Лід · сфера-заморозка, підкат, шипи', color: '#6fd3ff' },
-  granny: { icon: '👵', desc: 'Качалка · капець, таран сумкою, пенсійний плюх', color: '#d36ad0' },
-  master: { icon: '🔧', desc: 'Ключ на 32 · кидок ключа, таран, апперкот', color: '#f08a24', bio: 'Полагодить усе. Крім твого обличчя.' },
+  pyro: { icon: '🔥', desc: 'Котельня · жар-вугілля, ривок, вогняний злет', color: '#ff8a1f', bio: 'Тридцять років у котельні. Тепер гріє тебе.' },
+  frost: { icon: '❄️', desc: 'Фреон · крижана куля, підкат, бурульки', color: '#6fd3ff', bio: 'Фреон у жилах. Усміхається раз на зиму.' },
+  granny: { icon: '👵', desc: 'Качалка · капець, таран сумкою, пенсійний плюх', color: '#d36ad0', bio: 'Займала чергу з п’ятої ранку. Займе і твоє місце.' },
+  master: { icon: '🔧', desc: 'Ключ на 32 · кидок ключа, таран, удар Тора', color: '#f08a24', bio: 'Полагодить усе. Крім твого обличчя.' },
   solder: { icon: '🔌', desc: 'Паяльник · крапля олова, ривок, іскри з підлоги', color: '#4fd48a', bio: 'Каніфоль замість парфумів.' },
   librarian: { icon: '📚', desc: 'Тиша! · «Ш-ш-ш» заморожує, підкат, стос книг', color: '#c9a36b', bio: 'Штраф за прострочку — зуби.' },
   welder: { icon: '🧑‍🏭', desc: 'Електрод · дуга, ривок, злет у снопі іскор', color: '#ffb347', bio: 'Не дивись на дугу. І на нього теж.' },
@@ -20,11 +20,11 @@ export const CHAR_UI: Record<string, { icon: string; desc: string; color: string
 };
 export const charIcon = (id: string) => CHAR_UI[id]?.icon ?? '🥊';
 
-export type ProjStyle = 'fire' | 'ice' | 'slipper' | 'wrench' | 'spark' | 'shush' | 'bolt' | 'boot' | 'box' | 'stamp' | 'soap' | 'drone' | 'dumpling' | 'beam';
+export type ProjStyle = 'fire' | 'ice' | 'slipper' | 'book' | 'wrench' | 'spark' | 'shush' | 'bolt' | 'boot' | 'box' | 'stamp' | 'soap' | 'drone' | 'dumpling' | 'beam';
 export type Element = 'fire' | 'ice' | 'spark' | 'bolt' | 'dust';
 
 const PROJ: Record<string, ProjStyle> = {
-  pyro: 'fire', frost: 'ice', granny: 'slipper', master: 'wrench', solder: 'spark', librarian: 'shush', welder: 'spark',
+  pyro: 'fire', frost: 'ice', granny: 'slipper', master: 'wrench', solder: 'spark', librarian: 'book', welder: 'spark',
   sergeant: 'boot', sparky: 'bolt', stacker: 'box', inspector: 'stamp', cleaner: 'soap', drone: 'drone', cook: 'dumpling', guard: 'beam',
 };
 const ELEM: Record<string, Element> = {
@@ -51,5 +51,5 @@ export function traits(id: string): Traits {
 }
 
 /** Which way the painted portrait looks (R = toward screen right). Used to mirror portraits so opponents face each other. */
-const LEFT_FACING = new Set(['pyro', 'welder', 'sergeant', 'stacker', 'cleaner', 'drone', 'guard']);
+const LEFT_FACING = new Set<string>(); // all painted portraits look to the right
 export const portraitFacing = (id: string): 'L' | 'R' => (LEFT_FACING.has(id) ? 'L' : 'R');

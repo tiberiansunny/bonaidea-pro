@@ -5,7 +5,8 @@ import { blend, P, type Pose } from './pose';
  * Pure function of (char, frames) so every client shows the same thing without touching the deterministic engine.
  */
 export type PropKind =
-  | 'fireball' | 'crystal' | 'wrench' | 'iron' | 'book' | 'weld' | 'whistle' | 'arc' | 'box' | 'clip' | 'mop' | 'drone' | 'ladle' | 'thermos' | 'none';
+  | 'fireball' | 'crystal' | 'wrench' | 'iron' | 'book' | 'weld' | 'whistle' | 'arc' | 'box' | 'clip' | 'mop' | 'drone' | 'ladle' | 'thermos' | 'none'
+  | 'bigwrench' | 'bigstamp' | 'dronecarry' | 'palletjack' | 'mopride' | 'potlid';
 
 export interface IdleAct { pose: Pose; w: number; prop: PropKind; u: number; t: number }
 

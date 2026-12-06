@@ -102,6 +102,15 @@ class Hud {
 
   show(on: boolean): void { this.root.hidden = !on; }
 
+  /** Photo avatar if the player has one, otherwise the character's portrait. */
+  setAvatars(faces: (string | null)[], chars: string[]): void {
+    [$('av1'), $('av2')].forEach((el, i) => {
+      const face = faces[i];
+      el.style.backgroundImage = face ? '' : `url(./assets/portraits/${chars[i]}.webp)`;
+      el.innerHTML = face ? `<img src="${face}" alt="">` : '';
+    });
+  }
+
   setNames(n: [string, string]): void {
     this.names[0]!.textContent = n[0].toUpperCase();
     this.names[1]!.textContent = n[1].toUpperCase();
@@ -156,10 +165,10 @@ export const hud = new Hud();
 /** Short Ukrainian names of each fighter's three specials (HUD hint chips). */
 export function specialNames(id: string): [string, string, string] {
   return MOVE_NAMES[id] ?? (({
-    pyro: ['Фаєрбол', 'Ривок', 'Злет'], frost: ['Крижана куля', 'Підкат', 'Шипи'], granny: ['Капець', 'Таран сумкою', 'Плюх'],
-    master: ['Кидок ключа', 'Таран', 'Апперкот'], solder: ['Крапля олова', 'Ривок', 'Іскри'], librarian: ['«Ш-ш-ш!»', 'Підкат', 'Стос книг'],
-    welder: ['Дуга', 'Ривок', 'Сніп іскор'], sergeant: ['Кирзач', 'Марш-кидок', 'Присід'], sparky: ['Блискавка', 'Ривок', 'Розряд'],
-    stacker: ['Коробка', 'Таран', 'Пресування'], inspector: ['Штамп', 'Підкат', 'Пломби'], cleaner: ['Мило', 'Підкат', 'Плюх'],
-    drone: ['Скид', 'Ривок', 'Злет'], cook: ['Вареник', 'Таран', 'Плюх'], guard: ['Ліхтар', 'Таран', 'Турнікет'],
+    pyro: ['Жар-вугілля', 'Ривок з топки', 'Вогняний злет'], frost: ['Фреонова куля', 'Підкат по інею', 'Бурульки'], granny: ['Капець', 'Таран сумкою', 'Пенсійний плюх'],
+    master: ['Кидок ключа', 'Таран', 'Удар Тора'], solder: ['Крапля олова', 'Ривок', 'Друкована плата'], librarian: ['Летюча книга', 'Підкат', 'Стос книг'],
+    welder: ['Дуга', 'Ривок', 'Сніп іскор'], sergeant: ['Кирзач', 'Марш-кидок', 'Упор лежачи!'], sparky: ['Блискавка', 'Ривок', '380 вольт'],
+    stacker: ['Коробка', 'Рохля', 'Пресування'], inspector: ['Штамп', 'Підкат', 'Гігантський БРАК'], cleaner: ['Мило', 'Верхи на швабрі', 'Відро'],
+    drone: ['Скид', 'Ривок', 'Дрон-таксі'], cook: ['Вареник', 'Кришка-щит', 'Борщова хвиля'], guard: ['Ліхтар', 'Таран', 'Турнікет з-під землі'],
   } as Record<string, [string, string, string]>)[id] ?? ['Спец 1', 'Спец 2', 'Спец 3']);
 }

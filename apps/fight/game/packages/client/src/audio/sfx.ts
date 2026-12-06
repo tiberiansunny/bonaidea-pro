@@ -119,7 +119,7 @@ class Sfx {
     try {
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
+      u.lang = /[а-яіїєґ]/i.test(text) ? 'uk-UA' : 'en-US';
       u.rate = 0.85;
       u.pitch = 0.55;
       u.volume = 0.9;

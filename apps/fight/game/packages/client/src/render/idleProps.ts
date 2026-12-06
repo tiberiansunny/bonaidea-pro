@@ -6,10 +6,12 @@ type J = { faw: V; baw: V; fae: V; bae: V; headC: V; neck: V; fla: V };
 
 /** Props for idle fidgets, drawn in screen space from the skeleton's local joints. */
 export function drawIdleProp(
-  g: Phaser.GameObjects.Graphics, a: IdleAct, j: J, pt: (x: number, y: number) => V, s: number, dir: number, tick: number, ink: number,
+  g: Phaser.GameObjects.Graphics, a: IdleAct, j: J, pt: (x: number, y: number) => V, s: number, dir: number, tick: number, ink: number, off?: [V, V],
 ): void {
   const al = Math.min(1, a.w * 1.4);
-  const H = pt(j.faw.x, j.faw.y), B = pt(j.baw.x, j.baw.y), E = pt(j.fae.x, j.fae.y), Hd = pt(j.headC.x, j.headC.y);
+  const o = off ?? [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+  const sh = (q: V, k: 0 | 1) => ({ x: q.x + o[k].x, y: q.y + o[k].y });
+  const H = sh(pt(j.faw.x, j.faw.y), 1), B = sh(pt(j.baw.x, j.baw.y), 0), E = sh(pt(j.fae.x, j.fae.y), 1), Hd = pt(j.headC.x, j.headC.y);
   const fwd = (x: number, y: number, len: number) => ({ x: x + dir * len * s, y });
   const rod = (A: V, Bp: V, w: number, c: number) => { g.lineStyle((w + 3) * s, ink, al).lineBetween(A.x, A.y, Bp.x, Bp.y); g.lineStyle(w * s, c, al).lineBetween(A.x, A.y, Bp.x, Bp.y); };
   const box = (x: number, y: number, w: number, h: number, c: number, r = 2) => { g.fillStyle(ink, al).fillRoundedRect(x - w / 2 - 1.5 * s, y - h / 2 - 1.5 * s, w + 3 * s, h + 3 * s, r * s); g.fillStyle(c, al).fillRoundedRect(x - w / 2, y - h / 2, w, h, r * s); };
@@ -146,6 +148,61 @@ export function drawIdleProp(
       box(B.x + dir * 2 * s, B.y - 8 * s, 10 * s, 26 * s, 0x5a6a7a, 3);
       box(H.x + dir * 4 * s, H.y - 4 * s, 10 * s, 9 * s, 0x8a96a2, 2);
       for (let k = 0; k < 2; k++) { const ph = ((tick + k * 22) % 44) / 44; g.fillStyle(0xffffff, (1 - ph) * 0.4 * al).fillCircle(H.x + dir * 4 * s + Math.sin(ph * 5) * 3 * s, H.y - 10 * s - ph * 20 * s, (2 + ph * 3) * s); }
+      break;
+    }
+    case 'bigwrench': {
+      // giant wrench held in both hands (overhead on wind-up, slammed forward on the strike)
+      const mid = { x: (H.x + B.x) / 2, y: (H.y + B.y) / 2 };
+      const ang = Math.atan2(H.y - E.y, H.x - E.x);
+      const L = 78 * s, hx = mid.x + Math.cos(ang) * L, hy = mid.y + Math.sin(ang) * L;
+      rod({ x: mid.x - Math.cos(ang) * 12 * s, y: mid.y - Math.sin(ang) * 12 * s }, { x: hx, y: hy }, 9, 0xb8c2cc);
+      g.fillStyle(ink, al).fillCircle(hx, hy, 19 * s);
+      g.fillStyle(0xb8c2cc, al).fillCircle(hx, hy, 16 * s);
+      g.fillStyle(0x2a2a30, al).fillCircle(hx + Math.cos(ang) * 8 * s, hy + Math.sin(ang) * 8 * s, 8 * s);
+      if (u < 0.5 && tick % 3 !== 0) { g.lineStyle(3 * s, 0xfff27a, 0.8 * al).strokeCircle(hx, hy, (22 + Math.random() * 6) * s); }
+      break;
+    }
+    case 'bigstamp': {
+      const mid = { x: (H.x + B.x) / 2, y: (H.y + B.y) / 2 };
+      box(mid.x, mid.y - 10 * s, 14 * s, 26 * s, 0x5a3a24, 5);
+      box(mid.x, mid.y + 10 * s, 34 * s, 14 * s, 0x8a5a3a, 2);
+      g.fillStyle(0xd02020, al).fillRect(mid.x - 17 * s, mid.y + 15 * s, 34 * s, 4 * s);
+      break;
+    }
+    case 'dronecarry': {
+      const top = { x: (H.x + B.x) / 2, y: Math.min(H.y, B.y) - 50 * s };
+      g.lineStyle(2 * s, 0x222222, al).lineBetween(H.x, H.y, top.x, top.y + 8 * s).lineBetween(B.x, B.y, top.x, top.y + 8 * s);
+      g.fillStyle(ink, al).fillRect(top.x - 34 * s, top.y - 6 * s, 68 * s, 14 * s);
+      g.fillStyle(0x4a5a3a, al).fillRect(top.x - 32 * s, top.y - 4 * s, 64 * s, 10 * s);
+      for (const sx of [-40, -14, 14, 40]) g.fillStyle(0xdddddd, 0.55 * al).fillEllipse(top.x + sx * s, top.y - 10 * s, (22 + Math.sin(tick * 1.3 + sx) * 6) * s, 4 * s);
+      g.fillStyle(0xff3030, tick % 8 < 4 ? al : 0.3 * al).fillCircle(top.x, top.y + 8 * s, 3 * s);
+      break;
+    }
+    case 'palletjack': {
+      // pallet jack with a stack of crates pushed ahead
+      const base = { x: H.x + dir * 20 * s, y: pt(j.fla.x, 0).y };
+      rod(H, { x: base.x, y: base.y - 14 * s }, 4, 0xd02020);
+      g.fillStyle(ink, al).fillRect(base.x - (dir > 0 ? 0 : 74 * s), base.y - 12 * s, 74 * s, 8 * s);
+      g.fillStyle(0xd02020, al).fillRect(base.x - (dir > 0 ? 0 : 74 * s) + 1, base.y - 11 * s, 72 * s, 6 * s);
+      for (let k = 0; k < 2; k++) box(base.x + dir * (22 + k * 30) * s, base.y - 30 * s, 28 * s, 30 * s, 0xc08850, 2);
+      box(base.x + dir * 37 * s, base.y - 60 * s, 28 * s, 28 * s, 0xc08850, 2);
+      for (const wx of [8, 64]) g.fillStyle(0x222222, al).fillCircle(base.x + dir * wx * s, base.y - 2 * s, 4 * s);
+      break;
+    }
+    case 'mopride': {
+      // riding the mop like a witch's broom
+      const a0 = { x: B.x - dir * 50 * s, y: B.y + 18 * s }, a1 = { x: H.x + dir * 40 * s, y: H.y - 6 * s };
+      rod(a0, a1, 3, 0xc8a46a);
+      g.fillStyle(ink, al).fillEllipse(a0.x, a0.y + 4 * s, 34 * s, 14 * s);
+      g.fillStyle(0xe8e4d8, al).fillEllipse(a0.x, a0.y + 3 * s, 30 * s, 11 * s);
+      break;
+    }
+    case 'potlid': {
+      const c0 = { x: H.x + dir * 8 * s, y: H.y };
+      g.fillStyle(ink, al).fillEllipse(c0.x, c0.y, 20 * s, 46 * s);
+      g.fillStyle(0xb8c0c8, al).fillEllipse(c0.x, c0.y, 16 * s, 42 * s);
+      g.fillStyle(0xe8eef4, 0.6 * al).fillEllipse(c0.x - dir * 2 * s, c0.y - 8 * s, 5 * s, 16 * s);
+      g.fillStyle(ink, al).fillCircle(c0.x + dir * 8 * s, c0.y, 4 * s);
       break;
     }
     default:

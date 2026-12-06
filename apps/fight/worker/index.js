@@ -201,7 +201,7 @@ var normals = (o = {}) => {
 var FIGHTERS = {
   pyro: {
     id: "pyro",
-    name: "Pyro",
+    name: "\u041A\u043E\u0447\u0435\u0433\u0430\u0440",
     maxHealth: 1e3,
     walkFwd: 360,
     walkBack: 280,
@@ -220,14 +220,14 @@ var FIGHTERS = {
       // Rising Flame
     ],
     finishers: [
-      { motion: ["F", "N", "F", "D"], button: Btn.HP, range: 140, name: "Inferno", kind: "burn" },
-      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "Selfie", kind: "selfie" },
-      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "Long Distance Call", kind: "kick" }
+      { motion: ["F", "N", "F", "D"], button: Btn.HP, range: 140, name: "\u0422\u043E\u043F\u043A\u0430", kind: "burn" },
+      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "\u0421\u0435\u043B\u0444\u0456 \u043D\u0430 \u043F\u0430\u043C\u2019\u044F\u0442\u044C", kind: "selfie" },
+      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "\u0414\u0437\u0432\u0456\u043D\u043E\u043A \u0437\u0434\u0430\u043B\u0435\u043A\u0443", kind: "kick" }
     ]
   },
   frost: {
     id: "frost",
-    name: "Frost",
+    name: "\u0425\u043E\u043B\u043E\u0434\u0438\u043B\u044C\u0449\u0438\u043A",
     maxHealth: 1e3,
     walkFwd: 330,
     walkBack: 300,
@@ -284,14 +284,14 @@ var FIGHTERS = {
       // Ice Spike
     ],
     finishers: [
-      { motion: ["D", "F", "D"], button: Btn.LK, range: 140, name: "Shatter", kind: "shatter" },
-      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "Selfie", kind: "selfie" },
-      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "Long Distance Call", kind: "kick" }
+      { motion: ["D", "F", "D"], button: Btn.LK, range: 140, name: "\u0413\u043B\u0438\u0431\u043E\u043A\u0430 \u0437\u0430\u043C\u043E\u0440\u043E\u0437\u043A\u0430", kind: "shatter" },
+      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "\u0421\u0435\u043B\u0444\u0456 \u043D\u0430 \u043F\u0430\u043C\u2019\u044F\u0442\u044C", kind: "selfie" },
+      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "\u0414\u0437\u0432\u0456\u043D\u043E\u043A \u0437\u0434\u0430\u043B\u0435\u043A\u0443", kind: "kick" }
     ]
   },
   granny: {
     id: "granny",
-    name: "Granny",
+    name: "\u0411\u0430\u0431\u0430 \u0413\u0430\u043B\u044F",
     maxHealth: 1050,
     walkFwd: 290,
     walkBack: 250,
@@ -351,9 +351,9 @@ var FIGHTERS = {
       // Pension Plop
     ],
     finishers: [
-      { motion: ["F", "B", "F"], button: Btn.HP, range: 200, name: "Giant Slipper", kind: "slipper" },
-      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "Selfie", kind: "selfie" },
-      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "Long Distance Call", kind: "kick" }
+      { motion: ["F", "B", "F"], button: Btn.HP, range: 200, name: "\u041A\u0430\u043F\u0435\u0446\u044C-\u0432\u0435\u043B\u0435\u0442\u0435\u043D\u044C", kind: "slipper" },
+      { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "\u0421\u0435\u043B\u0444\u0456 \u043D\u0430 \u043F\u0430\u043C\u2019\u044F\u0442\u044C", kind: "selfie" },
+      { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "\u0414\u0437\u0432\u0456\u043D\u043E\u043A \u0437\u0434\u0430\u043B\u0435\u043A\u0443", kind: "kick" }
     ]
   }
 };
@@ -414,8 +414,8 @@ var S3 = {
   }
 };
 var STD_M = [["D", "F"], Btn.HP, ["B", "F"], Btn.LK, ["F", "D", "DF"], Btn.HP];
-var SELFIE = { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "Selfie", kind: "selfie" };
-var CALL = { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "Long Distance Call", kind: "kick" };
+var SELFIE = { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "\u0421\u0435\u043B\u0444\u0456 \u043D\u0430 \u043F\u0430\u043C\u2019\u044F\u0442\u044C", kind: "selfie" };
+var CALL = { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "\u0414\u0437\u0432\u0456\u043D\u043E\u043A \u0437\u0434\u0430\u043B\u0435\u043A\u0443", kind: "kick" };
 function worker(w) {
   const sp = w.speed ?? 0;
   const merged = { ...ARCH[w.arch] };
@@ -443,7 +443,7 @@ function worker(w) {
 }
 var DROP = (name, object, motion = ["F", "N", "F", "D"], button = Btn.HP) => ({ motion, button, range: 180, name, kind: "drop", object });
 var WORKERS = [
-  { id: "master", name: "\u041C\u0430\u0439\u0441\u0442\u0435\u0440", arch: "grappler", s3: "rise", fin: DROP("\u042F\u0449\u0438\u043A \u0437 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u043C", "toolbox") },
+  { id: "master", name: "\u041C\u0430\u0439\u0441\u0442\u0435\u0440", arch: "grappler", s3: "spike", fin: DROP("\u042F\u0449\u0438\u043A \u0437 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u043C", "toolbox") },
   {
     id: "solder",
     name: "\u041F\u0430\u044F\u043B\u044C\u043D\u0438\u043A",

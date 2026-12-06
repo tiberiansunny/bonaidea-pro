@@ -5,7 +5,7 @@ import { music } from './audio/music';
 import { setAnalyticsContext, track, uid } from './analytics';
 import { Controls } from './input/controls';
 import { NetSession, RoomLink } from './net';
-import { DemoAI, LocalVsAI, Training, type DummyMode } from './session';
+import { DemoAI, LocalVsAI, Showcase, Training, type DummyMode } from './session';
 import { StageScene, VIEW_H, VIEW_W } from './stage';
 import { closingGuard, cloudLoad, cloudSave, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
 import { hud, specialNames } from './ui/hud';
@@ -124,7 +124,7 @@ function demo(force?: [string, string]): void {
 }
 let demoChars = '';
 
-function vsSplash(chars: [string, string], names: [string, string]): void {
+function vsSplash(chars: [string, string], names: [string, string], faces: (string | null)[] = [null, null]): void {
   const el = document.createElement('div');
   el.className = 'vs';
   const img = (id: string, side: 'l' | 'r') => {
@@ -132,9 +132,10 @@ function vsSplash(chars: [string, string], names: [string, string]): void {
     const flip = (portraitFacing(id) === 'R') !== (side === 'l');
     return `<div class="vs-img" style="background-image:url(./assets/portraits/${id}.webp);${flip ? 'transform:scaleX(-1)' : ''}"></div>`;
   };
-  el.innerHTML = `<div class="vs-side l">${img(chars[0], 'l')}<b>${esc(names[0])}</b></div>
+  const badge = (i: number) => (faces[i] ? `<div class="vs-badge"><img src="${faces[i]}" alt=""></div>` : '');
+  el.innerHTML = `<div class="vs-side l">${img(chars[0], 'l')}${badge(0)}<b>${esc(names[0])}</b></div>
     <div class="vs-mid">VS</div>
-    <div class="vs-side r">${img(chars[1], 'r')}<b>${esc(names[1])}</b></div>`;
+    <div class="vs-side r">${img(chars[1], 'r')}${badge(1)}<b>${esc(names[1])}</b></div>`;
   document.getElementById('app')!.appendChild(el);
   requestAnimationFrame(() => el.classList.add('on'));
   setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 400); }, 1700);
@@ -162,6 +163,7 @@ function leaveToMenu(): void {
 // ───────── screens ─────────
 function mainMenu(): void {
   demo();
+  armAttract();
   h(`<div class="panel">
     <div class="title">ARENA RUMBLE</div>
     <div class="tag">16-BIT ARCADE FIGHTER · 1 НА 1</div>
@@ -187,6 +189,89 @@ const ARW: Record<string, string> = { D: '↓', U: '↑', N: '', F: '→', B: '�
 const BTN_N: Record<number, string> = { 16: 'HP', 32: 'LP', 64: 'HK', 128: 'LK' };
 const motionText = (m: readonly string[], b: number) => `${m.map((t) => ARW[t] ?? '').filter(Boolean).join(' ')} + ${BTN_N[b] ?? ''}`;
 
+// ───────── attract mode: CPU-vs-CPU auto tournament after 10 s on the main menu ─────────
+let attractTimer = 0;
+let attractOn = false;
+const ATTRACT_IDLE_MS = 10000;
+
+function armAttract(): void {
+  clearTimeout(attractTimer);
+  attractTimer = window.setTimeout(() => { if (screenEl.querySelector('#vsai')) startAttract(); }, ATTRACT_IDLE_MS);
+}
+['pointerdown', 'keydown', 'touchstart'].forEach((ev) => addEventListener(ev, () => {
+  if (attractOn) { stopAttract(); return; }
+  if (screenEl.querySelector('#vsai')) armAttract();
+}, { capture: true }));
+
+function stopAttract(): void {
+  attractOn = false;
+  clearTimeout(attractTimer);
+  stage.stop();
+  hud.show(false);
+  document.querySelector('.attract-tag')?.remove();
+  setTimeout(() => mainMenu(), 30); // after the click that woke us up
+}
+
+function startAttract(): void {
+  attractOn = true;
+  track('attract');
+  const pool = [...FIGHTER_IDS].sort(() => Math.random() - 0.5).slice(0, 4);
+  const members = pool.map((c, i) => ({ id: `cpu${i}`, name: getFighter(c).name, char: c, host: false, online: true, wins: 0 }));
+  const r: RoomSnapshot = {
+    code: 'DEMO', phase: 'intermission', mode: 'tournament', members, queue: [], champion: null, matchNo: 0, current: null,
+    bracket: [[{ a: 'cpu0', b: 'cpu1', winner: null }, { a: 'cpu2', b: 'cpu3', winner: null }], [{ a: null, b: null, winner: null }]],
+  };
+  const tag = document.createElement('div');
+  tag.className = 'attract-tag';
+  tag.textContent = 'ДЕМО-ТУРНІР · ТОРКНИСЬ, ЩОБ ГРАТИ';
+  document.getElementById('app')?.appendChild(tag) ?? document.body.appendChild(tag);
+  const order: [number, number][] = [[0, 0], [0, 1], [1, 0]];
+  let step = 0;
+  const showBracket = (then: () => void, ms: number) => {
+    if (!attractOn) return;
+    hud.show(false);
+    stage.demo = true;
+    h(`<div class="panel attract"><div class="title" style="font-size:18px">🏆 АВТОТУРНІР</div>${bracketScreen(r, null, () => null)}</div>`);
+    setTimeout(() => { if (attractOn) then(); }, ms);
+  };
+  const next = () => {
+    if (!attractOn) return;
+    if (step >= order.length) {
+      showBracket(() => { if (attractOn) startAttract(); }, 6000);
+      return;
+    }
+    const [ri, mi] = order[step]!;
+    const bm = r.bracket![ri]![mi]!;
+    r.current = { p1: bm.a!, p2: bm.b! };
+    const ch = (id: string) => members.find((m) => m.id === id)!.char;
+    const nm = (id: string) => members.find((m) => m.id === id)!.name;
+    showBracket(() => {
+      const chars: [string, string] = [ch(bm.a!), ch(bm.b!)];
+      vsSplash(chars, [nm(bm.a!), nm(bm.b!)]);
+      h('');
+      stage.demo = false;
+      music.play('fight');
+      hud.show(true);
+      controls.showPad(false);
+      stage.start({ chars }, new DemoAI('hard', 11 + step * 7), {
+        names: [nm(bm.a!), nm(bm.b!)],
+        onEnd: (st) => {
+          if (!attractOn) return;
+          const w = st.winner === 1 ? bm.b! : bm.a!;
+          bm.winner = w;
+          members.find((m) => m.id === w)!.wins++;
+          if (ri === 0) { const fin = r.bracket![1]![0]!; if (mi === 0) fin.a = w; else fin.b = w; }
+          else { r.champion = w; r.phase = 'results'; r.current = null; }
+          r.matchNo++;
+          step++;
+          next();
+        },
+      });
+    }, 3200);
+  };
+  next();
+}
+
 function charTiles(selected: string, attr = 'data-id'): string {
   return `<div class="tiles">${FIGHTER_IDS.map((id) =>
     `<div class="tile ${id === selected ? 'sel' : ''}" ${attr}="${id}" title="${esc(getFighter(id).name)}" style="background-image:url(./assets/portraits/${id}.webp)"><span>${esc(getFighter(id).name)}</span></div>`).join('')}</div>`;
@@ -206,15 +291,29 @@ function charInfo(id: string): string {
     </div></div>`;
 }
 
+let showcaseChar = '';
+function startShowcase(id: string): void {
+  if (showcaseChar === id && stage.state) return;
+  showcaseChar = id;
+  demoChars = '';
+  stage.demo = true;
+  const partner = id === 'stacker' ? 'master' : 'stacker';
+  stage.start({ chars: [id, partner], skipIntro: true, stage: stage.stageId === 'temple' ? undefined : stage.stageId }, new Showcase(), {});
+  const st = stage.state!;
+  st.fighters[0].x = 120 * 100; st.fighters[1].x = 270 * 100;
+}
+
 function charSelect(mode: 'ai' | 'train'): void {
   let pick = FIGHTER_IDS.includes(prefs.char) ? prefs.char : 'pyro';
   let diff = prefs.difficulty;
+  showcaseChar = '';
   const render = () => {
+    startShowcase(pick);
     h(`<div class="panel csel">
       <div class="title" style="font-size:18px;margin-bottom:6px">ОБЕРИ БІЙЦЯ</div>
       <div class="cgrid">${charInfo(pick)}${charTiles(pick)}</div>
-      ${mode === 'ai' ? `<div class="menu row">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="btn small ${d === diff ? 'sel' : ''}" data-d="${d}">${{ easy: 'ЛЕГКО', normal: 'НОРМА', hard: 'ВАЖКО' }[d]}</button>`).join('')}</div>` : ''}
-      <div class="row2"><button class="btn" id="back">НАЗАД</button><button class="btn" id="rnd">🎲 ВИПАДКОВО</button><button class="btn gold" id="go">БІЙ!</button></div>
+      <div class="row2 csel-bar">${mode === 'ai' ? (['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="btn small ${d === diff ? 'sel' : ''}" data-d="${d}">${{ easy: 'ЛЕГКО', normal: 'НОРМА', hard: 'ВАЖКО' }[d]}</button>`).join('') : ''}
+      <button class="btn small" id="back">НАЗАД</button><button class="btn small" id="rnd">🎲</button><button class="btn small gold" id="go">БІЙ!</button></div>
     </div>`);
     on('.tile', (el) => { pick = el.dataset.id!; sfx.play('whiff'); render(); });
     on('[data-d]', (el) => { diff = el.dataset.d as Difficulty; render(); });
@@ -233,7 +332,7 @@ function charSelect(mode: 'ai' | 'train'): void {
 
 function startVsAI(p: string, cpu: string, diff: Difficulty): void {
   track('match_ai', { char: p, diff });
-  vsSplash([p, cpu], [prefs.name || getFighter(p).name, getFighter(cpu).name]);
+  vsSplash([p, cpu], [prefs.name || getFighter(p).name, getFighter(cpu).name], [myFace(), null]);
   playMatch(() => stage.start({ chars: [p, cpu] }, new LocalVsAI(controls, diff), {
     names: [prefs.name || getFighter(p).name, `CPU ${getFighter(cpu).name}`],
     faces: [myFace(), null],
@@ -290,7 +389,7 @@ function movesList(): void {
       ${row('Спецприйоми', '1,5 / 2 / 2,5 с')}${row('HK · апперкот · підсічка', '0,7–1 с')}${row('LP · LK · HP', 'без обмежень')}
       ${per}
       <div style="color:#ff5a5a;margin:10px 0 6px">ДОБИВАННЯ ДЛЯ ВСІХ (коли суперник хитається)</div>
-      ${row('«Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('«Long Distance Call»', '← → ← + HK')}
+      ${row('«Селфі на пам’ять» (здалеку)', '↓ ↓ ← + LK')}${row('«Дзвінок здалеку»', '← → ← + HK')}
       <div class="muted">На телефоні: SP — спец 1, SP + → — спец 2, SP + ↓ — спец 3. Підказки зверху екрана заповнюються, поки ти вводиш комбінацію.</div>
     </div>
     <div class="row2"><button class="btn gold" id="back">НАЗАД</button></div></div>`);
@@ -407,7 +506,7 @@ function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
   const session = new NetSession(l, m, controls);
   const playing = session.localSlot !== null;
   track('match_net', { role: playing ? 'player' : 'spectator' });
-  vsSplash(m.chars, [nameOf(m.p1), nameOf(m.p2)]);
+  vsSplash(m.chars, [nameOf(m.p1), nameOf(m.p2)], [faceOf(l, m.p1), faceOf(l, m.p2)]);
   playMatch(() => {
     stage.start({ chars: m.chars, seed: m.seed }, session, {
       names: [nameOf(m.p1), nameOf(m.p2)],
@@ -424,6 +523,10 @@ function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
 function faceOf(l: RoomLink, id: string): string | null {
   if (id === l.you) return myFace();
   return roomFaces.get(id) ?? null;
+}
+
+function memberAva(face: string | null, char: string): string {
+  return face ? `<span class="mava"><img src="${face}" alt=""></span>` : `<span class="mava" style="background-image:url(./assets/portraits/${char}.webp)"></span>`;
 }
 
 function myFace(): string | null {
@@ -521,7 +624,7 @@ function lobby(l: RoomLink): void {
     ${r.phase !== 'lobby' ? bracketScreen(r, l.you, (id) => (id === l.you ? myFace() : roomFaces.get(id) ?? null)) : ''}
     ${r.phase === 'lobby' || r.phase === 'results' ? `<div style="margin:10px 0 4px">${charTiles(me?.char ?? prefs.char, 'data-c')}</div>` : ''}
     <div style="text-align:left;margin:8px 0;font-size:9px;line-height:2.1">${r.members.map((m) =>
-      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${(m.id === l.you ? myFace() : roomFaces.get(m.id)) ? `<img src="${m.id === l.you ? myFace() : roomFaces.get(m.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:5px">` : ''}${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
+      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${memberAva(m.id === l.you ? myFace() : roomFaces.get(m.id) ?? null, m.char)}${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
     </div>
     ${host && (r.phase === 'lobby' || r.phase === 'results') ? `
       <div class="menu row"><button class="btn small ${r.mode === 'tournament' ? 'sel' : ''}" data-mode="tournament">ТУРНІР</button><button class="btn small ${r.mode === 'koth' ? 'sel' : ''}" data-mode="koth">ПЕРЕМОЖЕЦЬ ЛИШАЄТЬСЯ</button></div>

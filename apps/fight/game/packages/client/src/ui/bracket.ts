@@ -18,7 +18,7 @@ function card(r: RoomSnapshot, id: string | null, faceOf: FaceOf, you: string | 
   const color = CHAR_UI[char]?.color ?? '#fff';
   return `<div class="bc ${cls} ${fresh ? 'adv' : ''} ${id === you ? 'me' : ''}" style="--c:${color};--d:${delay}ms">
     <div class="bp" style="background-image:url(./assets/portraits/${char}.webp)">${face ? `<img src="${face}" alt="">` : ''}</div>
-    <div class="bn">${esc(m?.name ?? '?')}<small>${esc(getFighter(char).name)}</small></div></div>`;
+    <div class="bn">${esc(m?.name ?? '?')}${m?.name !== getFighter(char).name ? `<small>${esc(getFighter(char).name)}</small>` : ''}</div></div>`;
 }
 
 /** Animated tournament / king-of-the-hill view used in the room lobby. */

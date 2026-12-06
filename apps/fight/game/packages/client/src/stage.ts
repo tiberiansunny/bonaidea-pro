@@ -8,6 +8,7 @@ import { Arena } from './render/arena';
 import { Effects } from './render/effects';
 import { CUT_RIGS, FighterView, type AtlasInfo } from './render/fighterView';
 import { traits, type ProjStyle } from './chars';
+import { skillWorld } from './render/skills';
 import type { InputSource } from './session';
 import { hud } from './ui/hud';
 import { quip, type QuipKey } from './ui/quips';
@@ -60,6 +61,8 @@ export class StageScene extends Phaser.Scene {
   private lowSaid = [false, false];
   private finFx = -1;
   private backdrop: Phaser.GameObjects.Image | null = null;
+  private skillG!: Phaser.GameObjects.Graphics;
+  private skillOnce = new Map<string, { run: string; keys: Set<string> }>();
   stageId = 'temple';
 
   constructor() { super('stage'); }
@@ -116,6 +119,7 @@ export class StageScene extends Phaser.Scene {
     this.arena = new Arena(this, VIEW_W, VIEW_H, GROUND, STAGE_WIDTH / FP * SCALE);
     this.fx = new Effects(this);
     this.projG = this.add.graphics().setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
+    this.skillG = this.add.graphics().setDepth(14.5);
     this.flashG = this.add.graphics().setDepth(40).setScrollFactor(0);
     this.vignette();
     this.debugG = this.add.graphics().setDepth(30);
@@ -139,6 +143,7 @@ export class StageScene extends Phaser.Scene {
     this.buildViews(stageId);
     hud.setNames(hooks.names ?? [getFighter(config.chars[0]).name, getFighter(config.chars[1]).name]);
     hud.setLocal(this.demo ? null : source.localSlot, this.state);
+    hud.setAvatars(hooks.faces ?? [null, null], this.state.fighters.map((f) => f.charId));
     const st = this.state;
     const chars = st.fighters.map((f) => f.charId);
     void this.prepare(chars, stageId).then((loaded) => { if (loaded && this.state === st) this.buildViews(stageId); });
@@ -149,6 +154,14 @@ export class StageScene extends Phaser.Scene {
     this.views = this.state!.fighters.map((f, i) => new FighterView(this, f.charId, this.atlases[f.charId] ?? null, 10 + i, this.registry.get('gfx') !== 'retro'));
     this.hooks.faces?.forEach((url, i) => { if (url) this.setFace(i, url); });
     this.applyStage(stageId);
+  }
+
+  /** Comic-book onomatopoeia that pops and floats away. */
+  private comic(x: number, y: number, str: string, color = '#ffe04a'): void {
+    const t = this.add.text(x, y, str, { fontFamily: 'Impact, "Arial Black", system-ui, sans-serif', fontSize: '34px', color, stroke: '#000', strokeThickness: 7 })
+      .setOrigin(0.5).setDepth(30).setScale(0.2).setAngle((Math.random() - 0.5) * 16);
+    this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.Out' });
+    this.tweens.add({ targets: t, y: y - 40, alpha: 0, delay: 650, duration: 450, onComplete: () => t.destroy() });
   }
 
   private drawProjectile(style: ProjStyle, P: { x: number; y: number }, facing: number): void {
@@ -163,6 +176,20 @@ export class StageScene extends Phaser.Scene {
     };
     g.setBlendMode(style === 'fire' || style === 'ice' || style === 'spark' || style === 'bolt' || style === 'beam' ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL);
     switch (style) {
+      case 'book': {
+        // an open book flapping its covers like wings
+        const flap = Math.sin(t / 2.2) * 0.9;
+        const W2 = 22, Hh = 15;
+        const L1 = V(P.x - W2 * Math.cos(flap), P.y - W2 * Math.sin(flap) * 0.8), R1 = V(P.x + W2 * Math.cos(flap), P.y - W2 * Math.sin(flap) * 0.8);
+        g.setBlendMode(Phaser.BlendModes.NORMAL);
+        for (const [Q, c] of [[L1, 0x7a2a2a], [R1, 0x8a3232]] as const) {
+          g.fillStyle(0x140c0a, 1).fillPoints([V(P.x, P.y - Hh / 2 - 1), V(Q.x, Q.y - Hh / 2 - 1), V(Q.x, Q.y + Hh / 2 + 1), V(P.x, P.y + Hh / 2 + 1)], true);
+          g.fillStyle(c, 1).fillPoints([V(P.x, P.y - Hh / 2), V(Q.x, Q.y - Hh / 2), V(Q.x, Q.y + Hh / 2), V(P.x, P.y + Hh / 2)], true);
+        }
+        g.fillStyle(0xf4ead4, 1).fillRect(P.x - 3, P.y - Hh / 2, 6, Hh);
+        if (t % 5 === 0) this.fx.dust(P.x - facing * 16, P.y);
+        break;
+      }
       case 'slipper': {
         const pts = spinPts([[-18, -7], [16, -9], [20, 0], [16, 9], [-18, 7]], 0.5);
         solid(pts, 0x8a4a2a); g.fillStyle(0xd36ad0, 1).fillCircle((pts[1]!.x + pts[3]!.x) / 2, (pts[1]!.y + pts[3]!.y) / 2, 4); break;
@@ -342,8 +369,25 @@ export class StageScene extends Phaser.Scene {
       const P = this.toScreen(p.x / FP, p.y / FP + 15);
       this.drawProjectile(traits(owner.charId).proj, P, p.facing);
     }
+    // character-specific special performances (render only)
+    this.skillG.clear();
+    const handled = new Set<number>();
     for (const f of s.fighters) {
-      if (f.state !== 'SPECIAL' || f.moveId !== 'special3') continue;
+      if (f.state !== 'SPECIAL') { this.skillOnce.delete(`${f.slot}`); continue; }
+      const k0 = `${f.slot}`, run = `${f.moveId}:${s.round}:${s.frame - f.stateFrame}`;
+      if (this.skillOnce.get(k0)?.run !== run) this.skillOnce.set(k0, { run, keys: new Set() });
+      const reg = this.skillOnce.get(k0)!;
+      const quietFx = this.demo || this.catchingUp;
+      if (skillWorld(f, {
+        g: this.skillG, toScreen: this.toScreen, tick: this.tick,
+        spark: (x, y) => this.fx.spark(x, y, false), dust: (x, y) => this.fx.dust(x, y), fire: (x, y) => this.fx.fire(x, y, 2), ice: (x, y) => this.fx.ice(x, y),
+        once: (key, fn) => { if (!reg.keys.has(key)) { reg.keys.add(key); fn(); } },
+        shake: (n) => { this.shake = Math.max(this.shake, n); }, flash: (a) => { this.flashA = Math.max(this.flashA, a); },
+        text: (x, y, str, color) => { if (!quietFx || this.demo) this.comic(x, y, str, color); },
+      })) handled.add(f.slot);
+    }
+    for (const f of s.fighters) {
+      if (f.state !== 'SPECIAL' || f.moveId !== 'special3' || handled.has(f.slot)) continue;
       const m = getFighter(f.charId).moves.special3;
       const active = f.stateFrame >= m.startupFrames - 6 && f.stateFrame < m.startupFrames + m.activeFrames + 4;
       if (!active) continue;
