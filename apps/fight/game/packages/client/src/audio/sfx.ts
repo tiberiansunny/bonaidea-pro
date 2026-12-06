@@ -5,7 +5,7 @@
  */
 export type SfxName =
   | 'hit' | 'heavy' | 'block' | 'whiff' | 'jump' | 'fire' | 'ice' | 'clash' | 'throw'
-  | 'ko' | 'roundStart' | 'fight' | 'finish' | 'finisher' | 'win' | 'select' | 'move';
+  | 'ko' | 'roundStart' | 'fight' | 'finish' | 'finisher' | 'win' | 'select' | 'move' | 'shatter' | 'camera';
 
 const VOICE: Partial<Record<SfxName, string>> = {};
 
@@ -16,6 +16,26 @@ class Sfx {
   private noise: AudioBuffer | null = null;
   muted = false;
   announcer = true;
+  /** 'hq' = licensed recorded SFX (lazy-loaded ~150 KB after the first tap), 'retro' = synth only. */
+  mode: 'hq' | 'retro' = 'hq';
+  private hq = new Map<string, AudioBuffer>();
+  private hqLoading = false;
+  private static readonly HQ: Partial<Record<SfxName, string>> = {
+    hit: 'hit', heavy: 'heavy', block: 'block', whiff: 'whiff', jump: 'jump', fire: 'fire', ice: 'ice',
+    clash: 'clash', throw: 'throw', ko: 'ko', select: 'select', win: 'crowd', shatter: 'shatter', camera: 'camera',
+  };
+
+  get context(): AudioContext | null { return this.ctx; }
+
+  private loadHQ(): void {
+    if (this.hqLoading || !this.ctx || this.mode !== 'hq') return;
+    this.hqLoading = true;
+    const ctx = this.ctx;
+    for (const file of new Set(Object.values(Sfx.HQ))) {
+      fetch(`./assets/audio/hq/${file}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        .then((b) => ctx.decodeAudioData(b)).then((buf) => this.hq.set(file!, buf)).catch(() => { /* synth fallback */ });
+    }
+  }
 
   unlock(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -31,6 +51,7 @@ class Sfx {
     let x = 1234567;
     for (let i = 0; i < len; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; d[i] = (x / 0x3fffffff) - 1; }
     void this.loadManifest();
+    this.loadHQ();
   }
 
   private async loadManifest(): Promise<void> {
@@ -47,6 +68,19 @@ class Sfx {
 
   play(name: SfxName, opts: { text?: string } = {}): void {
     if (this.muted || !this.ctx || !this.master) return;
+    const hqName = this.mode === 'hq' ? Sfx.HQ[name] : undefined;
+    const hqBuf = hqName ? this.hq.get(hqName) : undefined;
+    if (hqBuf) {
+      const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      src.buffer = hqBuf;
+      src.playbackRate.value = name === 'hit' || name === 'block' ? 0.94 + Math.random() * 0.12 : 1; // avoid machine-gun repetition
+      g.gain.value = name === 'win' ? 0.5 : name === 'whiff' || name === 'jump' ? 0.55 : 0.9;
+      src.connect(g).connect(this.master);
+      src.start();
+      const line = opts.text ?? VOICE[name];
+      if (line && this.announcer) this.say(line);
+      return;
+    }
     const sample = this.samples.get(name);
     if (sample) {
       const src = this.ctx.createBufferSource();
@@ -68,6 +102,8 @@ class Sfx {
       case 'clash': this.noiseHit(t, 0.35, 2500, 0.7); break;
       case 'ko': this.tone(t, 160, 30, 0.9, 'sawtooth', 0.6); this.noiseHit(t, 0.6, 400, 0.6); break;
       case 'select': this.tone(t, 660, 990, 0.08, 'square', 0.25); break;
+      case 'shatter': this.noiseHit(t, 0.5, 5000, 0.8); this.tone(t, 2400, 900, 0.4, 'square', 0.15); break;
+      case 'camera': this.noiseHit(t, 0.06, 6000, 0.6); this.noiseHit(t + 0.09, 0.05, 4000, 0.5); break;
       case 'move': this.tone(t, 440, 440, 0.04, 'square', 0.15); break;
       case 'win': [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.12, f, f, 0.18, 'square', 0.25)); break;
       case 'roundStart': case 'fight': case 'finish': case 'finisher':

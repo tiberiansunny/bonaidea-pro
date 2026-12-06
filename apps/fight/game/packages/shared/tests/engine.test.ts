@@ -359,3 +359,17 @@ describe('combos & extras', () => {
     expect(s.finisher?.kind).toBe('selfie');
   });
 });
+
+describe('granny', () => {
+  it('slipper projectile and pension plop work', () => {
+    const s = closeRange(fightState(['granny', 'pyro']), 300);
+    seq(s, [Btn.DOWN, Btn.DOWN | Btn.RIGHT, Btn.RIGHT | Btn.HP]);
+    run(s, 60);
+    expect(s.fighters[1].health).toBe(pyro.maxHealth - FIGHTERS.granny!.moves.special1.damage);
+    const t = closeRange(fightState(['granny', 'pyro']), 90);
+    seq(t, [Btn.DOWN, 0, Btn.DOWN | Btn.LP]);
+    run(t, 70);
+    expect(t.fighters[1].health).toBeLessThan(pyro.maxHealth);
+    expect(t.fighters[0].y).toBe(0);
+  });
+});

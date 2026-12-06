@@ -53,6 +53,8 @@ const POSES = {
   hit: P({ lean: -22, head: -18, fa: [20, 60], ba: [-20, 50], fl: [10, -20], bl: [-28, -10] }),
   rising: P({ hip: 80, lean: 4, fa: [178, 4], ba: [20, 80], fl: [60, -90], bl: [-10, -20], glow: 0.8 }),
   stomp: P({ hip: 70, lean: 18, fa: [60, 30], ba: [70, 30], fl: [40, -70], bl: [-20, -10], glow: 0.6 }),
+  plop: P({ hip: 60, lean: -20, fl: [80, -40], bl: [70, -50], fa: [150, 30], ba: [140, 40] }),
+  ram: P({ hip: 72, lean: 30, fa: [40, 60], ba: [20, 70], fl: [45, -40], bl: [-40, -10] }),
   frozen: P({ lean: -10, head: -10, fa: [40, 70], ba: [20, 70] }),
   // lying on the back: straight body, rotated +90° (head away from the opponent)
   down: P({ hip: 80, lean: 0, head: 6, fa: [25, 25], ba: [-15, 30], fl: [6, -8], bl: [-4, -14], body: 90 }),
@@ -114,7 +116,9 @@ function rawPose(f: FighterState): Pose {
         const s = getFighter(f.charId).moves.special1.startupFrames;
         return t < s ? { ...blend(BASE, POSES.windup, clamp01(t / (s * 0.6))), glow: t / s } : blend(POSES.cast, BASE, clamp01((t - s) / 20));
       }
+      if (id === 'special2' && f.charId === 'granny') return strike(f, POSES.ram);
       if (id === 'special2') return strike(f, f.charId === 'frost' ? POSES.slide : POSES.dash);
+      if (id === 'special3' && f.charId === 'granny') return f.y > 0 ? POSES.plop : strike(f, POSES.crouch);
       if (id === 'special3') return f.charId === 'frost' ? strike(f, POSES.stomp) : (f.y > 0 ? POSES.rising : strike(f, POSES.crouch));
       return strike(f, POSES[id as keyof typeof POSES] as Pose ?? BASE);
     }

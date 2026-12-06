@@ -54,6 +54,7 @@ export class StageScene extends Phaser.Scene {
   preload(): void {
     // optional sprite atlases (see ASSETS_GUIDE.md)
     this.load.json('fighterManifest', './assets/fighters/manifest.json');
+    for (const id of ['pyro', 'frost', 'granny']) this.load.atlas(`cut_${id}`, `./assets/cut/cut_${id}.png`, `./assets/cut/cut_${id}.json`);
   }
 
   create(): void {
@@ -66,6 +67,7 @@ export class StageScene extends Phaser.Scene {
       });
       this.load.start();
     }
+    if (this.registry.get('gfx') === 'retro') this.cameras.main.setZoom(0.5).setOrigin(0, 0);
     this.arena = new Arena(this, VIEW_W, VIEW_H, GROUND, STAGE_WIDTH / FP * SCALE);
     this.fx = new Effects(this);
     this.projG = this.add.graphics().setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
@@ -88,7 +90,7 @@ export class StageScene extends Phaser.Scene {
     this.lowSaid = [false, false];
     this.finFx = -1;
     for (const v of this.views) v.destroy();
-    this.views = this.state.fighters.map((f, i) => new FighterView(this, f.charId, this.atlases[f.charId] ?? null, 10 + i));
+    this.views = this.state.fighters.map((f, i) => new FighterView(this, f.charId, this.atlases[f.charId] ?? null, 10 + i, this.registry.get('gfx') !== 'retro'));
     hud.setNames(hooks.names ?? [getFighter(config.chars[0]).name, getFighter(config.chars[1]).name]);
   }
 
@@ -151,17 +153,27 @@ export class StageScene extends Phaser.Scene {
     this.arena.update(this.camX);
 
     this.projG.clear();
+    this.projG.setBlendMode(Phaser.BlendModes.ADD);
     this.finisherAnim(s);
     // draw back-to-front: the attacker on top
     const order = a.state === 'ATTACK' || a.state === 'SPECIAL' ? [1, 0] : [0, 1];
-    order.forEach((i, d) => { this.views[i]!.g.setDepth(10 + d); this.views[i]!.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick); });
+    order.forEach((i, d) => { this.views[i]!.setDepth(10 + d); this.views[i]!.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick); });
 
     // projectiles
     const g = this.projG;
     for (const p of s.projectiles) {
       const owner = s.fighters[p.owner];
       const P = this.toScreen(p.x / FP, p.y / FP + 15);
-      if (owner.charId === 'frost') {
+      if (owner.charId === 'granny') {
+        // spinning slipper
+        const a = this.tick * 0.5 * p.facing;
+        const c = Math.cos(a), sn = Math.sin(a);
+        const pts = [[-18, -7], [16, -9], [20, 0], [16, 9], [-18, 7]].map(([x, y]) => new Phaser.Math.Vector2(P.x + x! * c - y! * sn, P.y + x! * sn + y! * c));
+        this.projG.setBlendMode(Phaser.BlendModes.NORMAL);
+        g.fillStyle(0x1a0f0a, 1).fillPoints(pts.map((v) => new Phaser.Math.Vector2(v.x + 1, v.y + 1)), true);
+        g.fillStyle(0x8a4a2a, 1).fillPoints(pts, true);
+        g.fillStyle(0xd36ad0, 1).fillCircle(P.x + 6 * c, P.y + 6 * sn, 4);
+      } else if (owner.charId === 'frost') {
         const r = 16 + Math.sin(this.tick / 2) * 2;
         for (let i = 3; i >= 1; i--) g.fillStyle(0x6fd3ff, 0.12 * i).fillCircle(P.x, P.y, r + i * 8);
         g.fillStyle(0xdff6ff, 1).fillPoints([
@@ -181,6 +193,7 @@ export class StageScene extends Phaser.Scene {
       const m = getFighter(f.charId).moves.special3;
       const active = f.stateFrame >= m.startupFrames - 6 && f.stateFrame < m.startupFrames + m.activeFrames + 4;
       if (!active) continue;
+      if (f.charId === 'granny') continue;
       if (f.charId === 'frost') {
         const sx = this.toScreen((f.x + f.facing * 160 * FP) / FP, 0);
         const grow = Math.min(1, (f.stateFrame - (m.startupFrames - 6)) / 6);
@@ -249,15 +262,36 @@ export class StageScene extends Phaser.Scene {
         break;
       case 'shatter':
         v.extra = { iced: true, hidden: t >= 55 };
-        once(55, () => { this.fx.iceCubes(P.x, P.y); this.shake = 12; this.flashA = 0.4; if (!this.demo) sfx.play('clash'); });
+        once(55, () => { this.fx.iceCubes(P.x, P.y); this.shake = 12; this.flashA = 0.4; if (!this.demo) sfx.play('shatter'); });
         if (t >= 55) this.drawPuddle(P.x, P.y, t);
         break;
       case 'selfie': {
         const W = this.toScreen(winner.x / FP, 150);
         this.projG.fillStyle(0x111111, 1).fillRoundedRect(W.x + winner.facing * 18 - 7, W.y - 36, 14, 24, 3);
         this.projG.fillStyle(0x6fd3ff, 0.9).fillRect(W.x + winner.facing * 18 - 5, W.y - 33, 10, 17);
-        once(40, () => { this.flashA = 0.9; if (!this.demo) sfx.play('select'); });
+        once(40, () => { this.flashA = 0.9; if (!this.demo) sfx.play('camera'); });
         once(70, () => { this.flashA = 0.6; });
+        break;
+      }
+      case 'slipper': {
+        // a giant slipper drops from the sky and flattens the victim
+        const fall = Math.min(1, t / 40);
+        const y = -120 + (P.y - 40 + 120) * fall * fall;
+        const g = this.projG;
+        g.setBlendMode(Phaser.BlendModes.NORMAL);
+        const squash = t >= 40;
+        if (squash) v.extra = { hidden: true };
+        const sw = 230, sh = squash ? 46 : 70;
+        const sy = squash ? P.y - sh + 4 : y;
+        g.fillStyle(0x1a0f0a, 1).fillRoundedRect(P.x - sw / 2 - 3, sy - 3, sw + 6, sh + 6, 30);
+        g.fillStyle(0x8a4a2a, 1).fillRoundedRect(P.x - sw / 2, sy, sw, sh, 28);
+        g.fillStyle(0xb06a40, 1).fillRoundedRect(P.x - sw / 2 + 14, sy + 8, sw - 28, sh * 0.35, 14);
+        g.fillStyle(0xd36ad0, 1).fillCircle(P.x + 40, sy + sh * 0.3, 12).fillCircle(P.x + 64, sy + sh * 0.3, 9);
+        if (squash) {
+          // flattened victim: just the feet sticking out
+          g.fillStyle(0x2a1a14, 1).fillRoundedRect(P.x + sw / 2 - 6, P.y - 12, 26, 10, 4).fillRoundedRect(P.x + sw / 2 - 2, P.y - 24, 24, 10, 4);
+        }
+        once(40, () => { this.shake = 22; this.flashA = 0.35; this.fx.dust(P.x - 80, P.y); this.fx.dust(P.x + 80, P.y); if (!this.demo) sfx.play('heavy'); });
         break;
       }
       case 'kick': {
@@ -323,6 +357,7 @@ export class StageScene extends Phaser.Scene {
           const def = s.fighters[e.attacker === 0 ? 1 : 0];
           if (def.frozen) { this.fx.ice(P.x, P.y); if (!quiet) { sfx.play('ice'); hud.quip(quip('frozen')); } }
           if (!quiet && s.fighters[e.attacker].charId === 'pyro' && e.heavy && Math.random() < 0.3) hud.quip(quip('burn'));
+          if (!quiet && s.fighters[e.attacker].charId === 'granny' && Math.random() < 0.25) hud.quip(quip('granny'));
           break;
         }
         case 'block': {
@@ -331,7 +366,7 @@ export class StageScene extends Phaser.Scene {
           if (!quiet) sfx.play('block');
           break;
         }
-        case 'throw': this.shake = 8; if (!quiet) { sfx.play('throw'); hud.quip(quip('throw')); } break;
+        case 'throw': this.shake = 8; if (!quiet) { sfx.play('throw'); this.time.delayedCall(350, () => sfx.play('ko')); hud.quip(quip('throw')); } break;
         case 'whiff':
           if (!quiet) sfx.play('whiff');
           if (!quiet && ++this.whiffRun[e.slot]! === 4) { this.whiffRun[e.slot] = 0; hud.quip(quip('whiffs')); }
@@ -345,7 +380,7 @@ export class StageScene extends Phaser.Scene {
         case 'juggle': if (!quiet) hud.quip(quip('juggle')); break;
         case 'jump': if (!quiet) sfx.play('jump'); break;
         case 'projectile':
-          if (!quiet) sfx.play(s.fighters[e.slot].charId === 'frost' ? 'ice' : 'fire');
+          if (!quiet) sfx.play(s.fighters[e.slot].charId === 'frost' ? 'ice' : s.fighters[e.slot].charId === 'granny' ? 'whiff' : 'fire');
           break;
         case 'projectileClash': {
           const P = this.toScreen(e.x / FP, e.y / FP + 15);
@@ -372,7 +407,7 @@ export class StageScene extends Phaser.Scene {
           if (!quiet) {
             hud.banner(e.name.toUpperCase() + '!', 'FINISHER', 2600, true);
             sfx.play('finisher', { text: e.name + '!' });
-            const key = ({ burn: 'burnFin', shatter: 'shatterFin', selfie: 'selfieFin', kick: 'kickFin' } as const)[e.kind];
+            const key = ({ burn: 'burnFin', shatter: 'shatterFin', selfie: 'selfieFin', kick: 'kickFin', slipper: 'slipperFin' } as const)[e.kind];
             this.time.delayedCall(1300, () => hud.quip(quip(key), true));
           }
           break;

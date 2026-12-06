@@ -77,7 +77,7 @@ export interface FighterDef {
   finishers: FinisherDef[];
 }
 
-export type FinisherKind = 'burn' | 'shatter' | 'selfie' | 'kick';
+export type FinisherKind = 'burn' | 'shatter' | 'selfie' | 'kick' | 'slipper';
 export interface FinisherDef { motion: MotionToken[]; button: PressButton; range: number; name: string; kind: FinisherKind }
 
 export type FighterStateId =

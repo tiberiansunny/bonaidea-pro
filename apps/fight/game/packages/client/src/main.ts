@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FIGHTER_IDS, getFighter, randomRoomCode, normalizeRoomCode, type MatchStartMsg, type RoomSnapshot, type ServerMsg } from '@ak/shared';
 import { sfx } from './audio/sfx';
+import { music } from './audio/music';
 import { setAnalyticsContext, track, uid } from './analytics';
 import { Controls } from './input/controls';
 import { NetSession, RoomLink } from './net';
@@ -8,6 +9,7 @@ import { DemoAI, LocalVsAI, Training, type DummyMode } from './session';
 import { StageScene, VIEW_H, VIEW_W } from './stage';
 import { closingGuard, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
 import { hud } from './ui/hud';
+import { CHAR_UI, charIcon } from './chars';
 import type { Difficulty } from './ai';
 
 initTelegram();
@@ -28,10 +30,17 @@ const prefs = {
   sound: store.get('sound', true),
   voice: store.get('voice', true),
   blood: store.get('blood', true),
+  gfx: store.get<'hd' | 'retro'>('gfx', 'hd'),
+  audio: store.get<'hq' | 'retro'>('audio', 'hq'),
+  music: store.get('music', true),
 };
 const savePrefs = () => Object.entries(prefs).forEach(([k, v]) => store.set(k, v));
 sfx.muted = !prefs.sound;
 sfx.announcer = prefs.voice;
+sfx.mode = prefs.audio;
+music.mode = prefs.audio;
+music.enabled = prefs.music && prefs.sound;
+const RETRO = prefs.gfx === 'retro';
 
 const controls = new Controls();
 if (Controls.isTouch) document.documentElement.classList.add('touch');
@@ -43,16 +52,18 @@ let link: RoomLink | null = null;
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: VIEW_W,
-  height: VIEW_H,
+  // retro: render the same 960×540 world into a 480×270 canvas with nearest-neighbour scaling (16-bit look)
+  width: RETRO ? VIEW_W / 2 : VIEW_W,
+  height: RETRO ? VIEW_H / 2 : VIEW_H,
   backgroundColor: '#0b0a12',
-  pixelArt: false,
-  antialias: true,
+  pixelArt: RETRO,
+  antialias: !RETRO,
   roundPixels: false,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   fps: { target: 60, smoothStep: false },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },
   scene: [StageScene],
+  callbacks: { preBoot: (g) => { g.registry.set('gfx', prefs.gfx); } },
   audio: { noAudio: true },
 });
 
@@ -64,7 +75,7 @@ game.events.once('stage-ready', (s: StageScene) => {
 });
 
 // unlock audio on first touch (mobile autoplay policy)
-const unlock = () => { sfx.unlock(); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); };
+const unlock = () => { sfx.unlock(); music.attach(sfx.context); music.resume(); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); };
 addEventListener('pointerdown', unlock);
 addEventListener('keydown', unlock);
 
@@ -76,14 +87,29 @@ function on(sel: string, fn: (el: HTMLElement) => void, ev = 'click'): void {
 function esc(s: string): string { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!); }
 
 function demo(): void {
+  music.play('menu');
   stage.demo = true;
   hud.show(false);
   controls.showPad(false);
-  const chars: [string, string] = [FIGHTER_IDS[0]!, FIGHTER_IDS[1]!];
+  const pool = [...FIGHTER_IDS].sort(() => Math.random() - 0.5);
+  const chars: [string, string] = [pool[0]!, pool[1]!];
   stage.start({ chars, skipIntro: true }, new DemoAI(), { onEnd: () => demo() });
 }
 
+function vsSplash(chars: [string, string], names: [string, string]): void {
+  const el = document.createElement('div');
+  el.className = 'vs';
+  el.innerHTML = `<div class="vs-side l" style="background-image:url(./assets/portraits/${chars[0]}.webp)"><b>${esc(names[0])}</b></div>
+    <div class="vs-mid">VS</div>
+    <div class="vs-side r" style="background-image:url(./assets/portraits/${chars[1]}.webp)"><b>${esc(names[1])}</b></div>`;
+  document.getElementById('app')!.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('on'));
+  setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 400); }, 1700);
+}
+
 function playMatch(start: () => void): void {
+  music.play('fight');
+  goFullscreen();
   stage.demo = false;
   h('');
   hud.show(true);
@@ -125,8 +151,8 @@ function mainMenu(): void {
 function charCards(selected: string): string {
   return `<div class="chars">${FIGHTER_IDS.map((id) => {
     const f = getFighter(id);
-    const desc = id === 'pyro' ? 'Вогонь · вогняна куля, ривок' : 'Лід · крижана сфера (заморожує), підкат';
-    return `<div class="char ${id === selected ? 'sel' : ''}" data-id="${id}"><div style="height:56px;display:flex;align-items:center;justify-content:center;font-size:30px">${id === 'pyro' ? '🔥' : '❄️'}</div><div class="cn">${f.name.toUpperCase()}</div><div class="small" style="margin-top:6px;opacity:.7;line-height:1.5">${desc}</div></div>`;
+    const desc = CHAR_UI[id]?.desc ?? '';
+    return `<div class="char ${id === selected ? 'sel' : ''}" data-id="${id}"><div class="portrait" style="background-image:url(./assets/portraits/${id}.webp)"></div><div class="cn">${f.name.toUpperCase()}</div><div class="small" style="margin-top:6px;opacity:.7;line-height:1.5">${desc}</div></div>`;
   }).join('')}</div>`;
 }
 
@@ -145,7 +171,8 @@ function charSelect(mode: 'ai' | 'train'): void {
     on('#back', () => mainMenu());
     on('#go', () => {
       prefs.char = pick; prefs.difficulty = diff; savePrefs();
-      const cpu = FIGHTER_IDS.find((x) => x !== pick) ?? pick;
+      const others = FIGHTER_IDS.filter((x) => x !== pick);
+      const cpu = others[Math.floor(Math.random() * others.length)] ?? pick;
       if (mode === 'ai') startVsAI(pick, cpu, diff);
       else startTraining(pick, cpu);
     });
@@ -155,6 +182,7 @@ function charSelect(mode: 'ai' | 'train'): void {
 
 function startVsAI(p: string, cpu: string, diff: Difficulty): void {
   track('match_ai', { char: p, diff });
+  vsSplash([p, cpu], [prefs.name || getFighter(p).name, getFighter(cpu).name]);
   playMatch(() => stage.start({ chars: [p, cpu] }, new LocalVsAI(controls, diff), {
     names: [prefs.name || getFighter(p).name, `CPU ${getFighter(cpu).name}`],
     onEnd: (s) => {
@@ -204,8 +232,10 @@ function movesList(): void {
       ${row('Вогняна куля', '↓ ↘ → + HP')}${row('Вогняний ривок', '← → + LK')}${row('Вогняний злет (невразливий)', '→ ↓ ↘ + HP')}
       <div style="color:#6fd3ff;margin:10px 0 6px">❄️ FROST</div>
       ${row('Крижана сфера (заморожує)', '↓ ↘ → + LP')}${row('Підкат (низ)', '↓ ↙ ← + LK')}${row('Крижані шипи', '↓ ↓ + HK')}
+      <div style="color:#d36ad0;margin:10px 0 6px">👵 GRANNY</div>
+      ${row('Капець (снаряд)', '↓ ↘ → + HP')}${row('Таран сумкою', '← → + HP')}${row('Пенсійний плюх', '↓ ↓ + LP')}
       <div style="color:#ff5a5a;margin:10px 0 6px">ДОБИВАННЯ (коли суперник хитається)</div>
-      ${row('Pyro: «Inferno»', '→ → ↓ + HP')}${row('Frost: «Shatter»', '↓ → ↓ + LK')}${row('Обидва: «Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('Обидва: «Long Distance Call»', '← → ← + HK')}
+      ${row('Pyro: «Inferno»', '→ → ↓ + HP')}${row('Frost: «Shatter»', '↓ → ↓ + LK')}${row('Granny: «Giant Slipper»', '→ ← → + HP')}${row('Усі: «Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('Усі: «Long Distance Call»', '← → ← + HK')}
       <div class="muted">На телефоні: SP — спец 1, SP + → — спец 2, SP + ↓ — спец 3.</div>
     </div>
     <div class="row2"><button class="btn gold" id="back">НАЗАД</button></div></div>`);
@@ -220,11 +250,19 @@ function options(): void {
       <button class="btn" id="snd">ЗВУК: ${t(prefs.sound)}</button>
       <button class="btn" id="vc">ДИКТОР: ${t(prefs.voice)}</button>
       <button class="btn" id="bl">КРОВ: ${t(prefs.blood)}</button>
+      <button class="btn" id="mu">МУЗИКА: ${t(prefs.music)}</button>
+      <button class="btn" id="gfx">ГРАФІКА: ${prefs.gfx === 'hd' ? 'ПОКРАЩЕНА' : 'РЕТРО 16-БІТ'}</button>
+      <button class="btn" id="aud">ЗВУК: ${prefs.audio === 'hq' ? 'ПОКРАЩЕНИЙ' : 'РЕТРО 16-БІТ'}</button>
+      <button class="btn" id="fs">НА ВЕСЬ ЕКРАН</button>
       <button class="btn gold" id="ok">ГОТОВО</button>
     </div></div>`);
-  on('#snd', () => { prefs.sound = !prefs.sound; sfx.muted = !prefs.sound; savePrefs(); options(); });
+  on('#snd', () => { prefs.sound = !prefs.sound; sfx.muted = !prefs.sound; music.setEnabled(prefs.music && prefs.sound); savePrefs(); options(); });
   on('#vc', () => { prefs.voice = !prefs.voice; sfx.announcer = prefs.voice; savePrefs(); options(); });
   on('#bl', () => { prefs.blood = !prefs.blood; stage.fxBlood(prefs.blood); savePrefs(); options(); });
+  on('#mu', () => { prefs.music = !prefs.music; music.setEnabled(prefs.music && prefs.sound); savePrefs(); options(); });
+  on('#gfx', () => { prefs.gfx = prefs.gfx === 'hd' ? 'retro' : 'hd'; savePrefs(); location.reload(); });
+  on('#aud', () => { prefs.audio = prefs.audio === 'hq' ? 'retro' : 'hq'; sfx.mode = prefs.audio; music.mode = prefs.audio; savePrefs(); music.setEnabled(prefs.music && prefs.sound); options(); });
+  on('#fs', () => goFullscreen(true));
   on('#ok', () => { prefs.name = (screenEl.querySelector<HTMLInputElement>('#nm')!.value || '').trim().slice(0, 16); savePrefs(); mainMenu(); });
 }
 
@@ -294,6 +332,7 @@ function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
   const session = new NetSession(l, m, controls);
   const playing = session.localSlot !== null;
   track('match_net', { role: playing ? 'player' : 'spectator' });
+  vsSplash(m.chars, [nameOf(m.p1), nameOf(m.p2)]);
   playMatch(() => {
     stage.start({ chars: m.chars, seed: m.seed }, session, {
       names: [nameOf(m.p1), nameOf(m.p2)],
@@ -351,10 +390,10 @@ function lobby(l: RoomLink): void {
       <button class="btn small" id="copy">КОПІЮВАТИ ПОСИЛАННЯ</button>
     </div>
     <div class="menu row" style="margin:12px 0 6px">
-      ${FIGHTER_IDS.map((id) => `<button class="btn small ${me?.char === id ? 'sel' : ''}" data-c="${id}">${id === 'pyro' ? '🔥' : '❄️'} ${getFighter(id).name.toUpperCase()}</button>`).join('')}
+      ${FIGHTER_IDS.map((id) => `<button class="btn small ${me?.char === id ? 'sel' : ''}" data-c="${id}">${charIcon(id)} ${getFighter(id).name.toUpperCase()}</button>`).join('')}
     </div>
     <div style="text-align:left;margin:8px 0;font-size:9px;line-height:2.1">${r.members.map((m) =>
-      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${m.char === 'pyro' ? '🔥' : '❄️'} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
+      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
     </div>
     ${bracketHtml(r)}
     ${host && (r.phase === 'lobby' || r.phase === 'results') ? `
@@ -395,15 +434,33 @@ document.getElementById('pauseBtn')!.addEventListener('click', () => {
   panel.querySelector('#quit')!.addEventListener('click', () => { stage.paused = false; inMatchView = false; currentMatchId = 0; stage.stop(); hud.show(false); leaveToMenu(); });
 });
 
-// fullscreen on first interaction for mobile web (not inside Telegram, which handles it)
+// ───────── fullscreen (mobile web) ─────────
+// Browsers only allow fullscreen from a user gesture, and drop it on app switch / rotation / some taps.
+// So: request on every gesture while a match is running (cheap no-op when already fullscreen),
+// lock landscape where supported, and on iOS (no element fullscreen) suggest "Add to Home Screen".
+const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+function goFullscreen(force = false): void {
+  if (tg() || standalone) return;
+  if (!Controls.isTouch && !force) return;
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+  const d = document as Document & { webkitFullscreenElement?: Element };
+  if (!document.fullscreenElement && !d.webkitFullscreenElement) {
+    try {
+      const p = el.requestFullscreen?.({ navigationUI: 'hide' } as FullscreenOptions);
+      if (p) p.catch(() => {}); else el.webkitRequestFullscreen?.();
+    } catch { /* not allowed */ }
+  }
+  void (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+  window.scrollTo(0, 1);
+}
 if (!tg() && Controls.isTouch) {
-  const fs = () => {
-    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-    if (!document.fullscreenElement) (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.())?.catch?.(() => {});
-    void (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
-    removeEventListener('pointerup', fs);
-  };
-  addEventListener('pointerup', fs);
+  addEventListener('pointerup', () => { if (stage && !stage.demo) goFullscreen(); });
+  addEventListener('resize', () => window.scrollTo(0, 1));
+  if (isIOS && !standalone) {
+    const shown = store.get('iosHint', 0);
+    if (shown < 2) setTimeout(() => { hud.quip('Порада: «Поділитися» → «На початковий екран» — і гра відкриватиметься на весь екран без адресного рядка.', true); store.set('iosHint', shown + 1); }, 4000);
+  }
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

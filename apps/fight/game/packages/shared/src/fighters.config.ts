@@ -153,6 +153,49 @@ export const FIGHTERS: Record<string, FighterDef> = {
       { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
     ],
   },
+  granny: {
+    id: 'granny',
+    name: 'Granny',
+    maxHealth: 1050,
+    walkFwd: 290,
+    walkBack: 250,
+    jumpVy: 1650,
+    jumpVx: 400,
+    pushbox: PUSH,
+    hurtbox: { stand: { x: -30, y: 0, w: 60, h: 166 }, crouch: CROUCH, air: AIR },
+    moves: normals({
+      // rolling pin: slower, longer, harder
+      hp: { startupFrames: 8, damage: 75, hitbox: { x: 30, y: 120, w: 95, h: 30 }, knockback: 750 },
+      lp: { damage: 38, hitbox: { x: 30, y: 120, w: 75, h: 22 } },
+      special1: {
+        // Slipper throw: fast, low arc, modest damage
+        startupFrames: 12, damage: 70, chipDamage: 10, hitstun: 20, knockback: 450,
+        projectile: { speed: 1050, box: { x: 45, y: 110, w: 34, h: 18 }, lifetime: 110 },
+      },
+      special2: {
+        // Shopping-bag ram: armoured shoulder charge
+        startupFrames: 10, activeFrames: 12, damage: 105, hitLevel: 'MID',
+        hitbox: { x: 15, y: 70, w: 60, h: 80 }, dash: { speed: 1250 }, launch: { vx: 500, vy: 900 },
+      },
+      special3: {
+        // Pension Plop: hop up, land bottom-first on whoever is in front
+        startupFrames: 6, activeFrames: 60, recoveryFrames: 14, damage: 115, chipDamage: 14,
+        hitstun: 0, blockstun: 18, knockback: 300, hitLevel: 'HIGH',
+        hitbox: { x: 0, y: -10, w: 85, h: 70 }, knockdown: true, launch: { vx: 200, vy: 700 },
+        rise: 1400, invulnFrames: 0, hitstop: 10, cancelableInto: [],
+      },
+    }),
+    specials: [
+      { move: 'special1', motion: ['D', 'F'], button: Btn.HP }, // Slipper
+      { move: 'special2', motion: ['B', 'F'], button: Btn.HP }, // Bag ram
+      { move: 'special3', motion: ['D', 'N', 'D'], button: Btn.LP }, // Pension Plop
+    ],
+    finishers: [
+      { motion: ['F', 'B', 'F'], button: Btn.HP, range: 200, name: 'Giant Slipper', kind: 'slipper' },
+      { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' },
+      { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' },
+    ],
+  },
 };
 
 export const FIGHTER_IDS = Object.keys(FIGHTERS);

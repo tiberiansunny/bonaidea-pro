@@ -5,11 +5,12 @@ import { poseFor, type Pose } from './pose';
 /** Original character looks (not based on any existing franchise). */
 export interface Look {
   skin: number; top: number; pants: number; accent: number; dark: number; glow: number;
-  style: 'brawler' | 'hooded';
+  style: 'brawler' | 'hooded' | 'granny';
 }
 export const LOOKS: Record<string, Look> = {
   pyro: { skin: 0xd99a6c, top: 0x2b2b2b, pants: 0x8c2a1c, accent: 0xff8a1f, dark: 0x1a0c08, glow: 0xffa030, style: 'brawler' },
   frost: { skin: 0xe8c4a8, top: 0xdfeaf2, pants: 0x2a4e78, accent: 0x6fd3ff, dark: 0x0d1a2a, glow: 0x9fe8ff, style: 'hooded' },
+  granny: { skin: 0xe9b998, top: 0x6b3f7a, pants: 0x8a7f74, accent: 0xd8364a, dark: 0x1a0f14, glow: 0xff7ad8, style: 'granny' },
 };
 
 const SEG = { torso: 56, upperArm: 28, foreArm: 28, thigh: 40, shin: 40, head: 12 };
@@ -17,6 +18,16 @@ const rad = (d: number) => (d * Math.PI) / 180;
 
 interface V { x: number; y: number }
 const xy = (v: V): [number, number] => [v.x, v.y];
+
+/** Cutout rig (AI-painted parts on the procedural skeleton). Fractions are of each part's height. */
+interface CutRig { torso: { neck: number; hip: number }; head: { nx: number; ny: number; h: number }; farm: number; shin: number }
+export const CUT_RIGS: Record<string, CutRig> = {
+  pyro: { torso: { neck: 0.04, hip: 0.8 }, head: { nx: 0.6, ny: 0.94, h: 50 }, farm: 0.58, shin: 0.8 },
+  frost: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.55, ny: 0.74, h: 50 }, farm: 0.6, shin: 0.72 },
+  granny: { torso: { neck: 0.03, hip: 0.37 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.56 },
+};
+const PART_ORDER = ['bthigh', 'bshin', 'buarm', 'bfarm', 'fthigh', 'fshin', 'torso', 'head', 'fuarm', 'ffarm'] as const;
+type PartKey = (typeof PART_ORDER)[number];
 
 /** Atlas frames (optional): drop atlas.png/json per ASSETS_GUIDE.md and they replace the procedural body. */
 export interface AtlasInfo { key: string; anims: Record<string, { frames: number; fps?: number; loop?: boolean }>; scale?: number; originY?: number }
@@ -27,9 +38,22 @@ export class FighterView {
   private look: Look;
   private flash = 0;
 
-  constructor(private scene: Phaser.Scene, charId: string, private atlas: AtlasInfo | null, depth: number) {
+  private parts: Partial<Record<PartKey, Phaser.GameObjects.Image>> = {};
+  private fg: Phaser.GameObjects.Graphics;
+  private rig: CutRig | null = null;
+
+  constructor(private scene: Phaser.Scene, private charId: string, private atlas: AtlasInfo | null, depth: number, hd = true) {
     this.look = LOOKS[charId] ?? LOOKS.pyro!;
     this.g = scene.add.graphics().setDepth(depth);
+    this.fg = scene.add.graphics().setDepth(depth + 0.6);
+    const key = `cut_${charId}`;
+    if (hd && !atlas && scene.textures.exists(key) && CUT_RIGS[charId]) {
+      this.rig = CUT_RIGS[charId]!;
+      PART_ORDER.forEach((k, i) => {
+        const frame = k === 'torso' || k === 'head' ? k : k.slice(1);
+        this.parts[k] = scene.add.image(0, 0, key, frame).setDepth(depth + 0.1 + i * 0.01).setVisible(false);
+      });
+    }
     if (atlas) {
       this.sprite = scene.add.sprite(0, 0, atlas.key).setDepth(depth).setOrigin(0.5, atlas.originY ?? 1);
       if (atlas.scale) this.sprite.setScale(atlas.scale);
@@ -38,13 +62,19 @@ export class FighterView {
 
   hitFlash(): void { this.flash = 4; }
 
+  setDepth(d: number): void {
+    this.g.setDepth(d);
+    PART_ORDER.forEach((k, i) => this.parts[k]?.setDepth(d + 0.1 + i * 0.01));
+    this.fg.setDepth(d + 0.6);
+  }
+
   /** worldToScreen: converts world px (x, feet y up) to screen coords. */
   /** Optional render-only overrides (finisher animations); never touches the simulation. */
   extra: { dx?: number; dy?: number; rot?: number; hidden?: boolean; charred?: number; iced?: boolean } = {};
 
   draw(f: FighterState, toScreen: (x: number, y: number) => V, scale: number, tick: number): void {
     const ex = this.extra;
-    if (ex.hidden) { this.g.clear(); this.sprite?.setVisible(false); return; }
+    if (ex.hidden) { this.g.clear(); this.fg.clear(); this.sprite?.setVisible(false); for (const im of Object.values(this.parts)) im.setVisible(false); return; }
     const pose = poseFor(f);
     if (ex.rot !== undefined) pose.body = ex.rot;
     const feet0 = toScreen(f.x / FP, f.y / FP);
@@ -83,6 +113,7 @@ export class FighterView {
     const L = this.look;
     const dir = f.facing;
     g.clear();
+    if (L.style === 'granny') s *= 0.92;
 
     const body = rad(p.body);
     const cosB = Math.cos(body), sinB = Math.sin(body);
@@ -135,6 +166,8 @@ export class FighterView {
     const hi = (c: number) => mix(tint(c), 0xffffff, 0.35);
     const rim = frozen ? 0xd8f6ff : L.style === 'brawler' ? 0xffb35a : 0x9fe4ff;
     const backDim = (c: number) => mix(c, 0x120a1c, 0.32);
+    this.fg.clear();
+    const useCut = !!this.rig;
 
     // tapered capsule with cylindrical shading; light comes from above (screen up)
     const vol = (A: V, B: V, rA: number, rB: number, c: number, opts: { outline?: boolean; rimOn?: boolean } = {}) => {
@@ -211,6 +244,9 @@ export class FighterView {
     const secondary = Math.max(-1, Math.min(1, -f.vx / 900)) * dir; // cloth lags behind movement
     const sway = Math.sin(tick / 7) * 3;
 
+    if (useCut) {
+      this.placeCut(pt, { hip, neck, headC, bsh, bae, baw, fsh, fae, faw, bhip, blk, bla, fhip, flk, fla }, s, dir, flashing, frozen, char);
+    } else {
     // ── BACK LAYER: cloth tails, back leg, back arm ──
     if (L.style === 'hooded') {
       // coat tails behind the legs
@@ -230,17 +266,24 @@ export class FighterView {
       g.lineStyle(3 * s, tint(L.accent), 1).lineBetween(k.x, k.y, e1.x, e1.y).lineBetween(k.x, k.y, e2.x, e2.y);
     }
 
-    const legC = L.pants, bootC = L.style === 'hooded' ? 0x3a3f52 : 0x2a1a14;
+    const legC = L.pants, bootC = L.style === 'hooded' ? 0x3a3f52 : L.style === 'granny' ? 0x4a3a32 : 0x2a1a14;
     vol(bhip, blk, 9, 7.5, backDim(legC));
     vol(blk, bla, 7.5, 5.5, backDim(legC));
     this.boot(pt, bla, blk, s, backDim(bootC), OUT, tint);
-    const armC = L.style === 'hooded' ? L.top : L.skin;
+    const armC = L.style === 'brawler' ? L.skin : L.top;
     vol(bsh, bae, 7.5, 6, backDim(armC));
-    vol(bae, baw, 6, 5, backDim(L.style === 'hooded' ? L.top : L.skin));
+    vol(bae, baw, 6, 5, backDim(L.style === 'brawler' ? L.skin : L.top));
     this.hand(pt, baw, bae, s, backDim(L.style === 'brawler' ? 0xe9e2d6 : 0x2a3346), OUT, tint, false);
 
     // ── TORSO ──
-    if (L.style === 'hooded') {
+    if (L.style === 'granny') {
+      // cardigan over a round belly, buttons
+      const torso = [along(shoulder, up, 4, -15), along(shoulder, up, 5, 15), along(hip, up, 18, 18), along(hip, up, 0, 15), along(hip, up, 0, -15), along(hip, up, 18, -16)];
+      poly(torso, tint(L.top));
+      poly([along(shoulder, up, 4, -15), along(shoulder, up, 4, -5), along(hip, up, 0, -8), along(hip, up, 0, -15)], shade(L.top), false, 0.5);
+      poly([along(shoulder, up, 0, 6), along(shoulder, up, 0, 11), along(hip, up, 20, 14), along(hip, up, 20, 9)], hi(L.top), false, 0.35);
+      for (let k = 0; k < 4; k++) { const b = pt(...xy(along(shoulder, up, 8 + k * 10, 6))); g.fillStyle(0xf0e0c0, 1).fillCircle(b.x, b.y, 2.2 * s); }
+    } else if (L.style === 'hooded') {
       // long coat: shoulders → flared hem, with fold lines and a belt
       const hem = { x: hip.x, y: hip.y - 30 };
       const coat = [
@@ -290,29 +333,108 @@ export class FighterView {
     vol(fhip, flk, 9.5, 8, legC, { rimOn: true });
     vol(flk, fla, 8, 6, legC, { rimOn: true });
     this.boot(pt, fla, flk, s, bootC, OUT, tint);
-    if (L.style === 'brawler') {
+    if (L.style === 'granny') {
+      vol(fsh, fae, 8, 7, L.top, { rimOn: true });
+      vol(fae, faw, 7, 6, L.top, { rimOn: true });
+    } else if (L.style === 'brawler') {
       vol(fsh, fae, 8.5, 6.5, L.skin, { rimOn: true }); // deltoid → biceps
       vol(fae, faw, 6.5, 5.2, L.skin, { rimOn: true });
     } else {
       vol(fsh, fae, 8, 7, L.top, { rimOn: true }); // wide sleeve
       vol(fae, faw, 7, 6.5, L.top, { rimOn: true });
     }
-    this.hand(pt, faw, fae, s, L.style === 'brawler' ? 0xe9e2d6 : 0x2a3346, OUT, tint, true);
+    this.hand(pt, faw, fae, s, L.style === 'brawler' ? 0xe9e2d6 : L.style === 'granny' ? L.skin : 0x2a3346, OUT, tint, true);
+    if (L.style === 'granny') {
+      // rolling pin held in the front fist, continuing the forearm line
+      const dx = faw.x - fae.x, dy = faw.y - fae.y, ln = Math.hypot(dx, dy) || 1;
+      const a = { x: faw.x - (dx / ln) * 6, y: faw.y - (dy / ln) * 6 }, b = { x: faw.x + (dx / ln) * 40, y: faw.y + (dy / ln) * 40 };
+      vol(a, b, 5.5, 5.5, 0xd9b47a);
+      const hdl = { x: b.x + (dx / ln) * 8, y: b.y + (dy / ln) * 8 };
+      vol(b, hdl, 2.5, 2.5, 0xa07a48);
+      // long skirt over the thighs (drawn last so it covers both legs)
+      const knee = { x: (flk.x + blk.x) / 2, y: Math.min(flk.y, blk.y) - 4 };
+      const spread = Math.max(18, Math.abs(flk.x - blk.x) * 0.7 + 16);
+      poly([along(hip, up, 6, -17), along(hip, up, 6, 17), { x: knee.x + spread, y: knee.y - 6 }, { x: knee.x - spread - secondary * 4, y: knee.y - 6 }], tint(0x3d2f4a));
+      poly([along(hip, up, 6, -17), along(hip, up, 6, -6), { x: knee.x - spread * 0.3, y: knee.y - 6 }, { x: knee.x - spread - secondary * 4, y: knee.y - 6 }], shade(0x3d2f4a), false, 0.5);
+      const hemA = pt(knee.x - spread, knee.y - 4), hemB = pt(knee.x + spread, knee.y - 4);
+      g.lineStyle(3 * s, tint(L.accent), 0.9).lineBetween(hemA.x, hemA.y, hemB.x, hemB.y);
+    }
 
+    }
     // ── status FX ──
+    const gS = useCut ? this.fg : g;
     if (f.state === 'DIZZY') {
       const H = pt(headC.x, headC.y);
       for (let i = 0; i < 3; i++) {
         const a = tick / 8 + (i * Math.PI * 2) / 3;
-        g.fillStyle(0xffe14a, 1).fillCircle(H.x + Math.cos(a) * 18 * s, H.y - 22 * s + Math.sin(a) * 5 * s, 3 * s);
+        gS.fillStyle(0xffe14a, 1).fillCircle(H.x + Math.cos(a) * 18 * s, H.y - 26 * s + Math.sin(a) * 5 * s, 3.5 * s);
       }
     }
     if (frozen) {
       // ice crust shards on the body
       for (const q of [neck, hip, flk, fae]) {
         const w = pt(q.x, q.y);
-        g.fillStyle(0xe8fbff, 0.75).fillTriangle(w.x - 6 * s, w.y + 4 * s, w.x + 2 * s, w.y - 10 * s, w.x + 7 * s, w.y + 5 * s);
+        gS.fillStyle(0xe8fbff, 0.75).fillTriangle(w.x - 6 * s, w.y + 4 * s, w.x + 2 * s, w.y - 10 * s, w.x + 7 * s, w.y + 5 * s);
       }
+    }
+  }
+
+  private placeCut(
+    pt: (x: number, y: number) => V, j: Record<string, V>, s: number, dir: number, flashing: boolean, frozen: boolean, char: number,
+  ): void {
+    const rig = this.rig!;
+    const P = (q: V) => pt(q.x, q.y);
+    const tintFor = (back: boolean) => {
+      let c = 0xffffff;
+      if (frozen) c = 0xa8e4ff;
+      else if (char > 0) c = mix(0xffffff, 0x2a2020, char);
+      if (back) c = mix(c, 0x40304a, 0.38);
+      return c;
+    };
+    const limb = (k: PartKey, A: V, B: V, aFrac: number, bFrac: number, back: boolean) => {
+      const im = this.parts[k]!;
+      const a = P(A), b = P(B);
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const fh = im.frame.height;
+      const sc = len / Math.max(1, (bFrac - aFrac) * fh);
+      im.setVisible(true).setFlipX(dir < 0).setOrigin(dir < 0 ? 0.5 : 0.5, aFrac).setPosition(a.x, a.y)
+        .setRotation(Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2).setScale(sc);
+      if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(back));
+    };
+    limb('bthigh', j.bhip!, j.blk!, 0.08, 0.92, true);
+    limb('bshin', j.blk!, j.bla!, 0.07, rig.shin, true);
+    limb('buarm', j.bsh!, j.bae!, 0.1, 0.9, true);
+    limb('bfarm', j.bae!, j.baw!, 0.08, rig.farm, true);
+    limb('fthigh', j.fhip!, j.flk!, 0.08, 0.92, false);
+    limb('fshin', j.flk!, j.fla!, 0.07, rig.shin, false);
+    // torso: origin at the hip point, scaled so hip→neck matches the skeleton
+    {
+      const im = this.parts.torso!;
+      const h = P(j.hip!), n = P(j.neck!);
+      const len = Math.hypot(n.x - h.x, n.y - h.y);
+      const sc = len / Math.max(1, (rig.torso.hip - rig.torso.neck) * im.frame.height);
+      im.setVisible(true).setFlipX(dir < 0).setOrigin(0.5, rig.torso.hip).setPosition(h.x, h.y)
+        .setRotation(Math.atan2(n.y - h.y, n.x - h.x) + Math.PI / 2).setScale(sc);
+      if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(false));
+    }
+    {
+      const im = this.parts.head!;
+      const n = P(j.neck!), c = P(j.headC!);
+      const sc = (rig.head.h * s) / im.frame.height;
+      im.setVisible(true).setFlipX(dir < 0).setOrigin(dir < 0 ? 1 - rig.head.nx : rig.head.nx, rig.head.ny).setPosition(n.x, n.y)
+        .setRotation(Math.atan2(c.y - n.y, c.x - n.x) + Math.PI / 2).setScale(sc);
+      if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(false));
+    }
+    limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, false);
+    limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false);
+    if (this.look.style === 'granny') {
+      // rolling pin in front of the hand
+      const fae = j.fae!, faw = j.faw!;
+      const dx = faw.x - fae.x, dy = faw.y - fae.y, ln = Math.hypot(dx, dy) || 1;
+      const a = P({ x: faw.x - (dx / ln) * 8, y: faw.y - (dy / ln) * 8 }), b = P({ x: faw.x + (dx / ln) * 42, y: faw.y + (dy / ln) * 42 });
+      this.fg.lineStyle(13 * s, this.look.dark, 1).lineBetween(a.x, a.y, b.x, b.y);
+      this.fg.lineStyle(10 * s, flashing ? 0xffffff : 0xd9b47a, 1).lineBetween(a.x, a.y, b.x, b.y);
+      this.fg.lineStyle(3 * s, 0xf2d9a8, 0.7).lineBetween(a.x, a.y - 2 * s, b.x, b.y - 2 * s);
     }
   }
 
@@ -348,7 +470,23 @@ export class FighterView {
     g.fillStyle(hi(L.skin), 0.45).fillCircle(H.x + dir * 3 * s, H.y - 5 * s, R * 0.35 * s);
     const eye = loc(8, 1);
     const hurt = f.state === 'HITSTUN' || f.state === 'KNOCKDOWN' || f.state === 'KO' || f.state === 'DIZZY';
-    if (L.style === 'hooded') {
+    if (L.style === 'granny') {
+      // grey bun behind, red headscarf with knot under the chin, round glasses
+      const bun = loc(-12, 8);
+      g.fillStyle(OUT, 1).fillCircle(bun.x, bun.y, 8 * s);
+      g.fillStyle(tint(0xc8c4c0), 1).fillCircle(bun.x, bun.y, 6.5 * s);
+      const sc1 = loc(-R - 2, 2), sc2 = loc(R - 2, 10), sc3 = loc(2, R + 4), sc4 = loc(-6, -12);
+      g.fillStyle(OUT, 1).fillTriangle(sc1.x, sc1.y, sc3.x, sc3.y, sc2.x, sc2.y);
+      g.fillStyle(tint(L.accent), 1).fillTriangle(sc1.x, sc1.y + 1, sc3.x, sc3.y + 1.5, sc2.x - 1, sc2.y + 1);
+      for (let k = 0; k < 3; k++) { const d = loc(-4 + k * 5, 8 + (k % 2) * 3); g.fillStyle(0xfff0c0, 0.9).fillCircle(d.x, d.y, 1.6 * s); }
+      g.lineStyle(3 * s, tint(L.accent), 1).lineBetween(sc1.x, sc1.y, sc4.x, sc4.y);
+      g.fillStyle(tint(L.accent), 1).fillCircle(sc4.x, sc4.y, 3.5 * s);
+      g.lineStyle(1.6 * s, 0x2a2020, 1).strokeCircle(eye.x, eye.y, 4 * s);
+      const brg = loc(4, 1); g.lineBetween(brg.x, brg.y, eye.x - dir * 4 * s, eye.y);
+      g.fillStyle(0x2a2020, 1).fillRect(eye.x - 1 * s, eye.y - 1 * s, 2 * s, 2 * s);
+      const mo = loc(7, -8);
+      g.lineStyle(1.4 * s, 0x6a2a2a, 1).lineBetween(mo.x - 3 * s, mo.y, mo.x + 2 * s, mo.y + (hurt ? -1 : 1) * s);
+    } else if (L.style === 'hooded') {
       // hood
       const back = loc(-9, 4), top = loc(1, 15);
       g.fillStyle(OUT, 1).fillCircle(back.x, back.y, (R + 3) * s).fillCircle(top.x, top.y, (R - 2) * s);
@@ -409,6 +547,8 @@ export class FighterView {
 
   destroy(): void {
     this.g.destroy();
+    this.fg.destroy();
+    for (const im of Object.values(this.parts)) im.destroy();
     this.sprite?.destroy();
   }
 }
