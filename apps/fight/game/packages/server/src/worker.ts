@@ -41,6 +41,19 @@ async function setup(env: Env): Promise<string> {
   await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Грати', web_app: { url: env.APP_URL } } });
   await tg(env, 'setMyShortDescription', { short_description: 'Аркадний файтинг 1 на 1 у стилі 16-біт. Турніри до 8 друзів.' });
   await tg(env, 'setMyDescription', { description: 'Arena Rumble — піксельний файтинг просто в Telegram.\n\n• бій проти комп’ютера (3 рівні)\n• кімнати до 8 людей: турнір або «переможець лишається»\n• глядачі бачать бій наживо\n\nНатисни «Грати».' });
+  // avatar: upload once (only when the bot has no profile photo yet)
+  try {
+    const photos = await tg(env, 'getUserProfilePhotos', { user_id: me.result.id, limit: 1 });
+    if (photos.ok && photos.result.total_count === 0 && env.ASSETS) {
+      const img = await env.ASSETS.fetch(new Request(`${env.APP_URL}/assets/bot/avatar.jpg`));
+      if (img.ok) {
+        const form = new FormData();
+        form.append('photo', JSON.stringify({ type: 'static', photo: 'attach://avatar' }));
+        form.append('avatar', new Blob([await img.arrayBuffer()], { type: 'image/jpeg' }), 'avatar.jpg');
+        await fetch(`${env.TG_API ?? 'https://api.telegram.org'}/bot${env.BOT_TOKEN}/setMyProfilePhoto`, { method: 'POST', body: form });
+      }
+    }
+  } catch { /* optional */ }
   return me.result.username as string;
 }
 const boot = (env: Env) => setupDone ?? (setupDone = setup(env).catch((e) => { setupDone = null; throw e; }));

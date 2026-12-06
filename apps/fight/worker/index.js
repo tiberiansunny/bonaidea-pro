@@ -926,6 +926,19 @@ async function setup(env) {
   await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "\u0413\u0440\u0430\u0442\u0438", web_app: { url: env.APP_URL } } });
   await tg(env, "setMyShortDescription", { short_description: "\u0410\u0440\u043A\u0430\u0434\u043D\u0438\u0439 \u0444\u0430\u0439\u0442\u0438\u043D\u0433 1 \u043D\u0430 1 \u0443 \u0441\u0442\u0438\u043B\u0456 16-\u0431\u0456\u0442. \u0422\u0443\u0440\u043D\u0456\u0440\u0438 \u0434\u043E 8 \u0434\u0440\u0443\u0437\u0456\u0432." });
   await tg(env, "setMyDescription", { description: "Arena Rumble \u2014 \u043F\u0456\u043A\u0441\u0435\u043B\u044C\u043D\u0438\u0439 \u0444\u0430\u0439\u0442\u0438\u043D\u0433 \u043F\u0440\u043E\u0441\u0442\u043E \u0432 Telegram.\n\n\u2022 \u0431\u0456\u0439 \u043F\u0440\u043E\u0442\u0438 \u043A\u043E\u043C\u043F\u2019\u044E\u0442\u0435\u0440\u0430 (3 \u0440\u0456\u0432\u043D\u0456)\n\u2022 \u043A\u0456\u043C\u043D\u0430\u0442\u0438 \u0434\u043E 8 \u043B\u044E\u0434\u0435\u0439: \u0442\u0443\u0440\u043D\u0456\u0440 \u0430\u0431\u043E \xAB\u043F\u0435\u0440\u0435\u043C\u043E\u0436\u0435\u0446\u044C \u043B\u0438\u0448\u0430\u0454\u0442\u044C\u0441\u044F\xBB\n\u2022 \u0433\u043B\u044F\u0434\u0430\u0447\u0456 \u0431\u0430\u0447\u0430\u0442\u044C \u0431\u0456\u0439 \u043D\u0430\u0436\u0438\u0432\u043E\n\n\u041D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u0413\u0440\u0430\u0442\u0438\xBB." });
+  try {
+    const photos = await tg(env, "getUserProfilePhotos", { user_id: me.result.id, limit: 1 });
+    if (photos.ok && photos.result.total_count === 0 && env.ASSETS) {
+      const img = await env.ASSETS.fetch(new Request(`${env.APP_URL}/assets/bot/avatar.jpg`));
+      if (img.ok) {
+        const form = new FormData();
+        form.append("photo", JSON.stringify({ type: "static", photo: "attach://avatar" }));
+        form.append("avatar", new Blob([await img.arrayBuffer()], { type: "image/jpeg" }), "avatar.jpg");
+        await fetch(`${env.TG_API ?? "https://api.telegram.org"}/bot${env.BOT_TOKEN}/setMyProfilePhoto`, { method: "POST", body: form });
+      }
+    }
+  } catch {
+  }
   return me.result.username;
 }
 var boot = (env) => setupDone ?? (setupDone = setup(env).catch((e) => {
