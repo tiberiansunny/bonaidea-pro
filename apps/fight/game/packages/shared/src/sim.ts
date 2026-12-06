@@ -1,7 +1,7 @@
 import {
   AIR_HIT_LAUNCH_VY, BLOCK_HITSTOP, DEFAULT_HITSTOP, FATALITY_FRAMES, FINISH_WINDOW, FP, FRICTION,
   GRAVITY, GROUND_Y, INPUT_BUFFER_FRAMES, INTRO_FIGHT_AT, INTRO_FRAMES, KNOCKDOWN_GROUND_FRAMES,
-  MAX_SEPARATION, PRESS_BUFFER_FRAMES, ROUND_END_FRAMES, ROUND_FRAMES, ROUNDS_TO_WIN, SPAWN_X,
+  MAX_SEPARATION, PREJUMP_FRAMES, WALK_ACCEL_DIV, PRESS_BUFFER_FRAMES, ROUND_END_FRAMES, ROUND_FRAMES, ROUNDS_TO_WIN, SPAWN_X,
   STAGE_WIDTH, WAKEUP_FRAMES, WALL_MARGIN,
 } from './constants.js';
 import { getFighter } from './fighters.config.js';
@@ -32,6 +32,7 @@ function createFighter(slot: Slot, charId: string): FighterState {
     comboHits: 0,
     comboDamage: 0,
     juggle: 0,
+    jumpDir: 0,
   };
 }
 
@@ -248,11 +249,10 @@ function actionable(s: MatchState, f: FighterState, o: FighterState, bits: Input
   }
 
   if (isUp(d)) {
-    setState(f, 'JUMP');
-    f.vy = def.jumpVy;
-    f.vx = isFwd(d) ? def.jumpVx * f.facing : isBack(d) ? -def.jumpVx * f.facing : 0;
-    f.y += f.vy; // leave the ground this frame
-    s.events.push({ type: 'jump', slot: f.slot });
+    // pre-jump squat: direction is decided now, take-off happens after PREJUMP_FRAMES
+    setState(f, 'JUMP', PREJUMP_FRAMES);
+    f.jumpDir = isFwd(d) ? 1 : isBack(d) ? -1 : 0;
+    f.vx = 0;
     return;
   }
 
@@ -268,8 +268,8 @@ function actionable(s: MatchState, f: FighterState, o: FighterState, bits: Input
     return;
   }
   if (isDown(d)) { setState(f, 'CROUCH'); f.vx = 0; return; }
-  if (isFwd(d)) { setState(f, 'WALK_FWD'); f.vx = def.walkFwd * f.facing; return; }
-  if (isBack(d)) { setState(f, 'WALK_BACK'); f.vx = -def.walkBack * f.facing; return; }
+  if (isFwd(d)) { setState(f, 'WALK_FWD'); f.vx += Math.trunc((def.walkFwd * f.facing - f.vx) / WALK_ACCEL_DIV); return; }
+  if (isBack(d)) { setState(f, 'WALK_BACK'); f.vx += Math.trunc((-def.walkBack * f.facing - f.vx) / WALK_ACCEL_DIV); return; }
   setState(f, 'IDLE');
 }
 
@@ -280,6 +280,14 @@ function updateFighter(s: MatchState, f: FighterState, o: FighterState, bits: In
   if (ACTIONABLE.has(st)) {
     if (controllable) actionable(s, f, o, bits);
     else if (st !== 'IDLE') setState(f, 'IDLE');
+  } else if (st === 'JUMP' && f.stateTimer > 0) {
+    // squat → take-off
+    if (--f.stateTimer === 0) {
+      f.vy = def.jumpVy;
+      f.vx = f.jumpDir * def.jumpVx * f.facing;
+      f.y += f.vy;
+      s.events.push({ type: 'jump', slot: f.slot });
+    }
   } else if (st === 'JUMP') {
     if (controllable && (consumePress(f, Btn.HK) || consumePress(f, Btn.LK) || consumePress(f, Btn.HP) || consumePress(f, Btn.LP))) {
       startMove(s, f, 'jumpKick');

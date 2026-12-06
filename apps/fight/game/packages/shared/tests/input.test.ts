@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Btn, decodeInputPacket, encodeInputPacket, matchMotion, relativeDir } from '../src/input.js';
+import { INPUT_BUFFER_FRAMES } from '../src/constants.js';
 
 describe('input', () => {
   it('converts absolute directions to numpad relative to facing', () => {
@@ -23,8 +24,8 @@ describe('input', () => {
     expect(matchMotion([4, 4, 5, 4], ['B', 'N', 'B'])).toBe(true);
   });
 
-  it('only looks at the last 12 frames', () => {
-    const old = [2, 2, ...new Array(12).fill(5), 6];
+  it('only looks at the last INPUT_BUFFER_FRAMES frames', () => {
+    const old = [2, 2, ...new Array(INPUT_BUFFER_FRAMES).fill(5), 6];
     expect(matchMotion(old, ['D', 'F'])).toBe(false);
   });
 

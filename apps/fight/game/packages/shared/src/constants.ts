@@ -20,7 +20,7 @@ export const FINISH_WINDOW = 5 * TICK_RATE;
 export const FATALITY_FRAMES = 150;
 export const ROUND_END_FRAMES = 150;
 
-export const INPUT_BUFFER_FRAMES = 12; // motion history
+export const INPUT_BUFFER_FRAMES = 20; // motion history (lenient for touch screens)
 export const PRESS_BUFFER_FRAMES = 4; // button press stays usable this long (hitstop / cancel leniency)
 export const KNOCKDOWN_GROUND_FRAMES = 40;
 export const WAKEUP_FRAMES = 20;
@@ -28,3 +28,6 @@ export const DEFAULT_HITSTOP = 5;
 export const BLOCK_HITSTOP = 3;
 export const AIR_HIT_LAUNCH_VY = 900;
 export const WALL_MARGIN = 6 * FP; // "in corner" threshold for pushback transfer
+
+export const PREJUMP_FRAMES = 3; // squat before take-off (readable anticipation)
+export const WALK_ACCEL_DIV = 3; // walk speed eases in: vx += (target - vx) / 3 per frame

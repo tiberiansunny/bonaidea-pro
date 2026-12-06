@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { FP, type FighterState } from '@ak/shared';
-import { poseFor, type Pose } from './pose';
+import { blend, poseFor, type Pose } from './pose';
 
 /** Original character looks (not based on any existing franchise). */
 export interface Look {
@@ -60,7 +60,19 @@ export class FighterView {
     }
   }
 
-  hitFlash(): void { this.flash = 4; }
+  hitFlash(): void { this.flash = 4; this.recoil = 1; }
+
+  // ── secondary animation state (render-only) ──
+  private lastPose: Pose | null = null;
+  private fromPose: Pose | null = null;
+  private blendT = 1;
+  private blendDur = 1;
+  private poseKey = '';
+  private dirVis = 0;
+  private recoil = 0;
+  private landT = 0;
+  private wasAir = false;
+  justLanded = false;
 
   setDepth(d: number): void {
     this.g.setDepth(d);
@@ -75,7 +87,42 @@ export class FighterView {
   draw(f: FighterState, toScreen: (x: number, y: number) => V, scale: number, tick: number): void {
     const ex = this.extra;
     if (ex.hidden) { this.g.clear(); this.fg.clear(); this.sprite?.setVisible(false); for (const im of Object.values(this.parts)) im.setVisible(false); return; }
-    const pose = poseFor(f);
+    let pose = poseFor(f);
+    // crossfade between states so limbs never snap (attacks stay snappy)
+    const key = `${f.state}:${f.moveId ?? ''}`;
+    if (key !== this.poseKey) {
+      const attack = f.state === 'ATTACK' || f.state === 'SPECIAL';
+      this.fromPose = this.lastPose;
+      this.blendT = 0;
+      this.blendDur = attack ? 2 : f.state === 'HITSTUN' ? 2 : f.state === 'KNOCKDOWN' ? 5 : f.state === 'JUMP' ? 3 : 6;
+      this.poseKey = key;
+    }
+    if (this.fromPose && this.blendT < this.blendDur) {
+      this.blendT++;
+      const k = this.blendT / this.blendDur;
+      pose = blend(this.fromPose, pose, 1 - (1 - k) * (1 - k));
+    }
+    // landing squash
+    const air = f.y > 0;
+    this.justLanded = false;
+    if (this.wasAir && !air && f.state !== 'KNOCKDOWN' && f.state !== 'KO') { this.landT = 8; this.justLanded = true; }
+    this.wasAir = air;
+    if (this.landT > 0) {
+      const q = this.landT / 8;
+      pose = { ...pose, hip: pose.hip - 18 * q, lean: pose.lean + 10 * q, fl: [pose.fl[0] + 30 * q, pose.fl[1] - 50 * q], bl: [pose.bl[0] + 20 * q, pose.bl[1] - 45 * q] };
+      this.landT--;
+    }
+    // hit recoil spring (head snaps back, torso follows)
+    if (this.recoil > 0.02) {
+      const r = this.recoil;
+      pose = { ...pose, lean: pose.lean - 16 * r, head: pose.head - 14 * r };
+      this.recoil *= 0.8;
+    }
+    this.lastPose = pose;
+    // smooth turn-around instead of an instant mirror
+    if (this.dirVis === 0) this.dirVis = f.facing;
+    this.dirVis += (f.facing - this.dirVis) * 0.45;
+    if (Math.abs(this.dirVis - f.facing) < 0.02) this.dirVis = f.facing;
     if (ex.rot !== undefined) pose.body = ex.rot;
     const feet0 = toScreen(f.x / FP, f.y / FP);
     const feet = { x: feet0.x + (ex.dx ?? 0), y: feet0.y + (ex.dy ?? 0) };
@@ -111,7 +158,9 @@ export class FighterView {
   private drawProcedural(f: FighterState, p: Pose, feet: V, s: number, tick: number): void {
     const g = this.g;
     const L = this.look;
-    const dir = f.facing;
+    const dirSign: 1 | -1 = this.dirVis >= 0 ? 1 : -1;
+    const dirScale = Math.max(0.12, Math.abs(this.dirVis)) * dirSign; // squashes through the turn
+    const dir = dirSign;
     g.clear();
     if (L.style === 'granny') s *= 0.92;
 
@@ -121,11 +170,18 @@ export class FighterView {
     const lying = Math.abs(p.body) > 1;
     const restY = lying ? lerpN(p.hip, 9, Math.min(1, Math.abs(p.body) / 90)) : p.hip;
     let lift = 0;
+    const spin = rad(p.spin ?? 0);
+    const cS = Math.cos(spin), sS = Math.sin(spin), spinC = p.hip + 22; // rotate around the body's centre of mass
     const rawPt = (x: number, y: number): V => {
-      if (!lying) return { x: feet.x + x * dir * s, y: feet.y - y * s };
+      if (spin !== 0) {
+        const ly = y - spinC;
+        const rx = x * cS + ly * sS, ry = -x * sS + ly * cS; // + spin = forward roll
+        x = rx; y = ry + spinC;
+      }
+      if (!lying) return { x: feet.x + x * dirScale * s, y: feet.y - y * s };
       const ly = y - pivotY;
       const rx = x * cosB - ly * sinB, ry = x * sinB + ly * cosB;
-      return { x: feet.x + rx * dir * s, y: feet.y - (ry + restY) * s };
+      return { x: feet.x + rx * dirScale * s, y: feet.y - (ry + restY) * s };
     };
     const pt = (x: number, y: number): V => { const q = rawPt(x, y); return { x: q.x, y: q.y - lift }; };
 

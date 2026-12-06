@@ -44,6 +44,11 @@ export class StageScene extends Phaser.Scene {
   private flashG!: Phaser.GameObjects.Graphics;
   private flashA = 0;
   private slowmo = 0;
+  private baseZoom = 1;
+  private zoom = 1; // cinematic boost (KO / finisher / heavy hits)
+  private zoomTarget = 1;
+  private zoomHold = 0;
+  private focus = { x: VIEW_W / 2, y: VIEW_H / 2 };
   private firstHit = false;
   private whiffRun = [0, 0];
   private lowSaid = [false, false];
@@ -67,7 +72,8 @@ export class StageScene extends Phaser.Scene {
       });
       this.load.start();
     }
-    if (this.registry.get('gfx') === 'retro') this.cameras.main.setZoom(0.5).setOrigin(0, 0);
+    this.baseZoom = this.registry.get('gfx') === 'retro' ? 0.5 : 1;
+    this.cameras.main.setZoom(this.baseZoom);
     this.arena = new Arena(this, VIEW_W, VIEW_H, GROUND, STAGE_WIDTH / FP * SCALE);
     this.fx = new Effects(this);
     this.projG = this.add.graphics().setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
@@ -100,6 +106,14 @@ export class StageScene extends Phaser.Scene {
       v.lineStyle(40, 0x000000, 0.035 * (10 - i));
       v.strokeRect(-20 + i * 4, -20 + i * 4, VIEW_W + 40 - i * 8, VIEW_H + 40 - i * 8);
     }
+  }
+
+  /** Zoom toward a screen point for `frames` render frames. */
+  private punchIn(x: number, y: number, z: number, frames: number): void {
+    if (this.demo) z = 1 + (z - 1) * 0.4;
+    this.focus = { x: Phaser.Math.Clamp(x, 200, VIEW_W - 200), y: Phaser.Math.Clamp(y, 150, VIEW_H - 120) };
+    this.zoomTarget = Math.max(this.zoomTarget, z);
+    this.zoomHold = Math.max(this.zoomHold, frames);
   }
 
   fxBlood(on: boolean): void { if (this.fx) this.fx.blood = on; }
@@ -149,7 +163,14 @@ export class StageScene extends Phaser.Scene {
     this.camX += (target - this.camX) * 0.2;
     let sx = 0, sy = 0;
     if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= 0.85; if (this.shake < 0.5) this.shake = 0; }
-    this.cameras.main.setScroll(-sx, -sy);
+    // cinematic zoom toward the focus point (screen coords), eased; shake on top
+    if (this.zoomHold > 0) this.zoomHold--; else this.zoomTarget = 1;
+    this.zoom += (this.zoomTarget - this.zoom) * (this.zoomTarget > this.zoom ? 0.18 : 0.08);
+    const k = (this.zoom - 1) / Math.max(0.0001, this.zoom); // how far the view centre moves toward the focus
+    const cam = this.cameras.main;
+    const cx = VIEW_W / 2 + (this.focus.x - VIEW_W / 2) * k, cy = VIEW_H / 2 + (this.focus.y - VIEW_H / 2) * k;
+    cam.setZoom(this.baseZoom * this.zoom);
+    cam.setScroll(cx - cam.width / 2 - sx, cy - cam.height / 2 - sy);
     this.arena.update(this.camX);
 
     this.projG.clear();
@@ -157,6 +178,7 @@ export class StageScene extends Phaser.Scene {
     this.finisherAnim(s);
     // draw back-to-front: the attacker on top
     const order = a.state === 'ATTACK' || a.state === 'SPECIAL' ? [1, 0] : [0, 1];
+    order.forEach((i) => { const v = this.views[i]!; if (v.justLanded) { const P = this.toScreen(s.fighters[i]!.x / FP, 0); this.fx.dust(P.x, P.y); } });
     order.forEach((i, d) => { this.views[i]!.setDepth(10 + d); this.views[i]!.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick); });
 
     // projectiles
@@ -352,7 +374,8 @@ export class StageScene extends Phaser.Scene {
           const vic = s.fighters[e.attacker === 0 ? 1 : 0];
           if (!quiet && !this.lowSaid[vic.slot] && vic.health > 0 && vic.health < 150) { this.lowSaid[vic.slot] = true; hud.quip(quip('lowHp')); }
           this.shake = Math.max(this.shake, e.heavy ? 12 : 5);
-          if (e.heavy) this.flashA = Math.max(this.flashA, 0.18);
+          if (e.heavy) { this.flashA = Math.max(this.flashA, 0.18); if (this.zoomHold <= 0) this.punchIn(P.x, P.y, 1.06, 6); }
+          if (e.heavy && !quiet && this.slowmo <= 0) this.slowmo = 6; // micro slow-down sells the impact
           if (!quiet) sfx.play(e.heavy ? 'heavy' : 'hit');
           const def = s.fighters[e.attacker === 0 ? 1 : 0];
           if (def.frozen) { this.fx.ice(P.x, P.y); if (!quiet) { sfx.play('ice'); hud.quip(quip('frozen')); } }
@@ -389,14 +412,17 @@ export class StageScene extends Phaser.Scene {
           break;
         }
         case 'ko':
-          this.shake = 16; this.flashA = 0.5; if (!this.catchingUp) this.slowmo = 70;
+          this.shake = 16; this.flashA = 0.5; if (!this.catchingUp) this.slowmo = 80;
+          { const v = e.loser === 'both' ? s.fighters[0] : s.fighters[e.loser]; const P = this.toScreen(v.x / FP, 90); this.punchIn(P.x, P.y, 1.45, 95); }
           if (!quiet) { hud.banner('K.O.', '', 1400, true); sfx.play('ko', { text: 'K.O.' }); hud.quip(quip('ko'), true); }
           break;
         case 'timeUp': if (!quiet) { hud.banner('TIME', '', 1200); hud.quip(quip('time'), true); } break;
         case 'finishHim':
+          { const v = s.fighters[e.loser]; const P = this.toScreen(v.x / FP, 100); this.punchIn(P.x, P.y, 1.2, 60); }
           if (!quiet) { hud.banner('FINISH IT!', '', 2500, true); sfx.play('finish', { text: 'Finish it!' }); hud.quip(quip('finish'), true); }
           break;
         case 'fatality': {
+          { const o = s.fighters[e.slot === 0 ? 1 : 0]; const Pz = this.toScreen((o.x + s.fighters[e.slot].x) / 2 / FP, 100); this.punchIn(Pz.x, Pz.y, 1.3, 150); }
           const f = s.fighters[e.slot];
           const o = s.fighters[e.slot === 0 ? 1 : 0];
           const P = this.toScreen(o.x / FP, 60);

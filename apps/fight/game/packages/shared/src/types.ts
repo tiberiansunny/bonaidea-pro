@@ -124,6 +124,7 @@ export interface FighterState {
   comboHits: number; // consecutive hits taken without recovering
   comboDamage: number;
   juggle: number; // air re-hits during this knockdown
+  jumpDir: number; // -1 back, 0 up, 1 forward (set during the pre-jump squat)
 }
 
 export interface ProjectileState {

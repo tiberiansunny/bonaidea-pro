@@ -14,21 +14,23 @@ export interface Pose {
   bl: [number, number]; // back leg
   body: number; // whole-figure rotation (knockdown)
   glow?: number; // 0..1 special charge
+  spin?: number; // airborne somersault around the pelvis (deg, + = forward)
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 
 const BASE: Pose = { hip: 78, lean: 4, head: 0, fa: [55, 95], ba: [35, 105], fl: [18, -18], bl: [-14, -10], body: 0 };
 
-function blend(a: Pose, b: Pose, t: number): Pose {
+export function blend(a: Pose, b: Pose, t: number): Pose {
   return {
     hip: lerp(a.hip, b.hip, t), lean: lerp(a.lean, b.lean, t), head: lerp(a.head, b.head, t),
     fa: [lerp(a.fa[0], b.fa[0], t), lerp(a.fa[1], b.fa[1], t)],
     ba: [lerp(a.ba[0], b.ba[0], t), lerp(a.ba[1], b.ba[1], t)],
     fl: [lerp(a.fl[0], b.fl[0], t), lerp(a.fl[1], b.fl[1], t)],
     bl: [lerp(a.bl[0], b.bl[0], t), lerp(a.bl[1], b.bl[1], t)],
-    body: lerp(a.body, b.body, t), glow: lerp(a.glow ?? 0, b.glow ?? 0, t),
+    body: lerp(a.body, b.body, t), glow: lerp(a.glow ?? 0, b.glow ?? 0, t), spin: lerp(a.spin ?? 0, b.spin ?? 0, t),
   };
 }
 const P = (o: Partial<Pose>): Pose => ({ ...BASE, ...o });
@@ -55,6 +57,8 @@ const POSES = {
   stomp: P({ hip: 70, lean: 18, fa: [60, 30], ba: [70, 30], fl: [40, -70], bl: [-20, -10], glow: 0.6 }),
   plop: P({ hip: 60, lean: -20, fl: [80, -40], bl: [70, -50], fa: [150, 30], ba: [140, 40] }),
   ram: P({ hip: 72, lean: 30, fa: [40, 60], ba: [20, 70], fl: [45, -40], bl: [-40, -10] }),
+  squat: P({ hip: 56, lean: 12, fl: [55, -90], bl: [25, -75], fa: [20, 80], ba: [-10, 70] }),
+  launch: P({ hip: 82, lean: 2, fl: [10, -4], bl: [-12, -8], fa: [150, 30], ba: [130, 40] }),
   frozen: P({ lean: -10, head: -10, fa: [40, 70], ba: [20, 70] }),
   // lying on the back: straight body, rotated +90° (head away from the opponent)
   down: P({ hip: 80, lean: 0, head: 6, fa: [25, 25], ba: [-15, 30], fl: [6, -8], bl: [-4, -14], body: 90 }),
@@ -101,10 +105,26 @@ function rawPose(f: FighterState): Pose {
     case 'WALK_FWD':
     case 'WALK_BACK': {
       const ph = Math.sin(t / 5) * (f.state === 'WALK_FWD' ? 1 : -1);
-      return P({ fl: [18 + ph * 22, -18 - Math.max(0, ph) * 20], bl: [-14 - ph * 22, -10 - Math.max(0, -ph) * 20], hip: 78 + Math.abs(ph) * 2 });
+      const bob = Math.abs(Math.cos(t / 5));
+      return P({
+        fl: [18 + ph * 24, -14 - Math.max(0, ph) * 26], bl: [-14 - ph * 24, -10 - Math.max(0, -ph) * 26],
+        fa: [55 - ph * 10, 95], ba: [35 + ph * 12, 105], hip: 76 + bob * 4, lean: 6 + bob * 2,
+      });
     }
     case 'CROUCH': return POSES.crouch;
-    case 'JUMP': return f.vy > 600 ? blend(BASE, POSES.jump, clamp01(t / 6)) : POSES.jump;
+    case 'JUMP': {
+      if (f.y === 0 && f.stateTimer > 0) return blend(BASE, POSES.squat, clamp01((t + 1) / 3)); // anticipation
+      const def = getFighter(f.charId);
+      const prog = clamp01((def.jumpVy - f.vy) / (2 * def.jumpVy)); // 0 take-off → 1 landing
+      // rising: legs push then tuck; apex: full tuck; falling: legs open for the landing
+      const tuck = prog < 0.5 ? clamp01(prog / 0.35) : clamp01((1 - prog) / 0.3);
+      const p = blend(POSES.launch, POSES.jump, tuck);
+      if (f.jumpDir !== 0) {
+        p.spin = f.jumpDir * 360 * easeInOut(clamp01((prog - 0.12) / 0.7)); // somersault on diagonal jumps
+        if (prog > 0.15 && prog < 0.85) { p.fl = [95, -135]; p.bl = [80, -130]; p.fa = [110, 90]; p.ba = [90, 100]; }
+      }
+      return p;
+    }
     case 'BLOCK_HIGH': return POSES.blockHigh;
     case 'BLOCK_LOW': return POSES.blockLow;
     case 'BLOCKSTUN': return f.blockLow ? POSES.blockLow : { ...POSES.blockHigh, lean: -10 };
