@@ -2,6 +2,7 @@ import { traits } from '../chars';
 import { applyIdle, idleAct, type IdleAct } from './idle';
 import { drawIdleProp } from './idleProps';
 import { skillHand } from './skills';
+import { measurePivots, type Pivot } from './pivots';
 import Phaser from 'phaser';
 import { FP, type FighterState } from '@ak/shared';
 import { blend, poseFor, sanitize, type Pose } from './pose';
@@ -81,6 +82,7 @@ export class FighterView {
     const key = `cut_${charId}`;
     if (hd && !atlas && scene.textures.exists(key) && CUT_RIGS[charId]) {
       this.rig = CUT_RIGS[charId]!;
+      this.pivots = measurePivots(scene, key, this.rig.shin, this.rig.farm);
       PART_ORDER.forEach((k, i) => {
         const frame = k === 'torso' || k === 'head' ? k : k.slice(1);
         this.parts[k] = scene.add.image(0, 0, key, frame).setDepth(depth + 0.1 + i * 0.01).setVisible(false);
@@ -107,6 +109,7 @@ export class FighterView {
   private lastMode = '';
   /** screen offsets applied to [back, front] arm chains in the cut rig (props held in hands follow them) */
   armOff: [V, V] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+  private pivots: Record<string, Pivot> | null = null;
   private modeHit = false;
   /** >0 for one frame when a body slams into the floor (stage spawns dust / shake). */
   bodyImpact = 0;
@@ -580,18 +583,30 @@ export class FighterView {
       let c = 0xffffff;
       if (frozen) c = 0xa8e4ff;
       else if (char > 0) c = mix(0xffffff, 0x2a2020, char);
-      if (back) c = mix(c, 0x40304a, 0.38);
+      if (back) c = mix(c, 0x40304a, 0.14); // light depth shading only: stronger reads as a different garment
       return c;
     };
+    const piv = this.pivots;
     const limb = (k: PartKey, A: V, B: V, aFrac: number, bFrac: number, back: boolean, off: V = { x: 0, y: 0 }) => {
       const im = this.parts[k]!;
       const a0 = P(A), b0 = P(B);
       const a = { x: a0.x + off.x, y: a0.y + off.y }, b = { x: b0.x + off.x, y: b0.y + off.y };
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const fh = im.frame.height;
-      const sc = len / Math.max(1, (bFrac - aFrac) * fh);
-      im.setVisible(true).setFlipX(dir < 0).setOrigin(dir < 0 ? 0.5 : 0.5, aFrac).setPosition(a.x, a.y)
-        .setRotation(Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2).setScale(sc);
+      const boneAng = Math.atan2(b.y - a.y, b.x - a.x);
+      const pv = piv?.[k.slice(1)];
+      if (pv) {
+        // rotate around the measured joint and align the image's own joint-to-joint axis with the bone
+        const fx = dir < 0 ? -1 : 1;
+        const ix = (pv.bx - pv.ax) * fx, iy = pv.by - pv.ay;
+        const sc = len / Math.max(1, Math.hypot(ix, iy));
+        im.setVisible(true).setFlipX(dir < 0).setOrigin(dir < 0 ? 1 - pv.ax / pv.w : pv.ax / pv.w, pv.ay / pv.h)
+          .setPosition(a.x, a.y).setRotation(boneAng - Math.atan2(iy, ix)).setScale(sc);
+      } else {
+        const fh = im.frame.height;
+        const sc = len / Math.max(1, (bFrac - aFrac) * fh);
+        im.setVisible(true).setFlipX(dir < 0).setOrigin(0.5, aFrac).setPosition(a.x, a.y)
+          .setRotation(boneAng - Math.PI / 2).setScale(sc);
+      }
       if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(back));
     };
     // torso first: its painted shoulders become the arm roots
