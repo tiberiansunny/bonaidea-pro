@@ -357,6 +357,190 @@ var FIGHTERS = {
     ]
   }
 };
+var ARCH = {
+  zoner: {
+    special1: { startupFrames: 12, damage: 80, projectile: { speed: 1e3, box: { x: 50, y: 118, w: 38, h: 28 }, lifetime: 120 } },
+    hp: { damage: 55 }
+  },
+  rush: {
+    special2: { startupFrames: 6, activeFrames: 16, damage: 95, dash: { speed: 1500 } },
+    lp: { recoveryFrames: 7 },
+    special1: { startupFrames: 16, damage: 75, projectile: { speed: 850, box: { x: 50, y: 118, w: 34, h: 26 }, lifetime: 110 } }
+  },
+  grappler: {
+    throw: { damage: 150, throwRange: 90 },
+    hp: { startupFrames: 8, damage: 72, knockback: 750, hitbox: { x: 30, y: 120, w: 90, h: 30 } },
+    special1: { startupFrames: 18, damage: 85, projectile: { speed: 750, box: { x: 50, y: 100, w: 46, h: 40 }, lifetime: 120 } },
+    special2: { startupFrames: 10, activeFrames: 12, damage: 115, hitbox: { x: 15, y: 60, w: 65, h: 100 }, dash: { speed: 1200 }, launch: { vx: 550, vy: 900 } }
+  },
+  tricky: {
+    special1: { startupFrames: 14, damage: 40, chipDamage: 0, hitstun: 0, knockback: 0, projectile: { speed: 750, box: { x: 50, y: 115, w: 36, h: 36 }, lifetime: 140, freezeFrames: 55 } },
+    special2: { startupFrames: 6, activeFrames: 16, damage: 85, hitLevel: "LOW", hitbox: { x: 10, y: 0, w: 80, h: 40 }, dash: { speed: 1300 }, launch: { vx: 200, vy: 700 } }
+  }
+};
+var S3 = {
+  rise: {},
+  spike: {
+    startupFrames: 18,
+    activeFrames: 6,
+    recoveryFrames: 22,
+    invulnFrames: 0,
+    rise: 0,
+    damage: 95,
+    chipDamage: 12,
+    blockstun: 16,
+    knockback: 200,
+    hitstop: 8,
+    hitLevel: "MID",
+    hitbox: { x: 120, y: 0, w: 80, h: 120 },
+    launch: { vx: 150, vy: 1500 }
+  },
+  plop: {
+    startupFrames: 6,
+    activeFrames: 60,
+    recoveryFrames: 14,
+    damage: 115,
+    chipDamage: 14,
+    hitstun: 0,
+    blockstun: 18,
+    knockback: 300,
+    hitLevel: "HIGH",
+    hitbox: { x: 0, y: -10, w: 85, h: 70 },
+    knockdown: true,
+    launch: { vx: 200, vy: 700 },
+    rise: 1400,
+    invulnFrames: 0,
+    hitstop: 10
+  }
+};
+var STD_M = [["D", "F"], Btn.HP, ["B", "F"], Btn.LK, ["F", "D", "DF"], Btn.HP];
+var SELFIE = { motion: ["D", "N", "D", "B"], button: Btn.LK, range: 220, name: "Selfie", kind: "selfie" };
+var CALL = { motion: ["B", "F", "B"], button: Btn.HK, range: 120, name: "Long Distance Call", kind: "kick" };
+function worker(w) {
+  const sp = w.speed ?? 0;
+  const merged = { ...ARCH[w.arch] };
+  merged.special3 = { ...S3[w.s3] };
+  for (const k of Object.keys(w.over ?? {})) merged[k] = { ...merged[k] ?? {}, ...w.over[k] };
+  const m = w.m ?? STD_M;
+  return {
+    id: w.id,
+    name: w.name,
+    maxHealth: w.hp ?? (w.arch === "grappler" ? 1080 : 1e3),
+    walkFwd: 330 + sp * 30,
+    walkBack: 270 + sp * 25,
+    jumpVy: 1750 + sp * 30,
+    jumpVx: 430 + sp * 20,
+    pushbox: PUSH,
+    hurtbox: { stand: STAND, crouch: CROUCH, air: AIR },
+    moves: normals(merged),
+    specials: [
+      { move: "special1", motion: m[0], button: m[1] },
+      { move: "special2", motion: m[2], button: m[3] },
+      { move: "special3", motion: m[4], button: m[5] }
+    ],
+    finishers: [w.fin, SELFIE, CALL]
+  };
+}
+var DROP = (name, object, motion = ["F", "N", "F", "D"], button = Btn.HP) => ({ motion, button, range: 180, name, kind: "drop", object });
+var WORKERS = [
+  { id: "master", name: "\u041C\u0430\u0439\u0441\u0442\u0435\u0440", arch: "grappler", s3: "rise", fin: DROP("\u042F\u0449\u0438\u043A \u0437 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u043C", "toolbox") },
+  {
+    id: "solder",
+    name: "\u041F\u0430\u044F\u043B\u044C\u043D\u0438\u043A",
+    arch: "zoner",
+    speed: 1,
+    s3: "spike",
+    m: [["D", "F"], Btn.LP, ["B", "F"], Btn.LK, ["D", "N", "D"], Btn.HK],
+    fin: { motion: ["F", "N", "F", "D"], button: Btn.HP, range: 150, name: "\u041A\u043E\u0440\u043E\u0442\u043A\u0435 \u0437\u0430\u043C\u0438\u043A\u0430\u043D\u043D\u044F", kind: "zap" }
+  },
+  {
+    id: "librarian",
+    name: "\u0411\u0456\u0431\u043B\u0456\u043E\u0442\u0435\u043A\u0430\u0440\u043A\u0430",
+    arch: "tricky",
+    s3: "spike",
+    m: [["D", "F"], Btn.LP, ["D", "B"], Btn.LK, ["D", "N", "D"], Btn.HK],
+    fin: DROP("\u0428\u0430\u0444\u0430 \u0435\u043D\u0446\u0438\u043A\u043B\u043E\u043F\u0435\u0434\u0456\u0439", "bookcase")
+  },
+  {
+    id: "welder",
+    name: "\u0417\u0432\u0430\u0440\u043D\u0438\u043A",
+    arch: "zoner",
+    s3: "rise",
+    fin: { motion: ["F", "N", "F", "D"], button: Btn.HP, range: 140, name: "\u0428\u043E\u0432 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438", kind: "burn" }
+  },
+  {
+    id: "sergeant",
+    name: "\u0421\u0442\u0430\u0440\u0448\u0438\u043D\u0430",
+    arch: "rush",
+    hp: 1050,
+    s3: "plop",
+    m: [["D", "F"], Btn.HP, ["B", "F"], Btn.HP, ["D", "N", "D"], Btn.LP],
+    fin: DROP("\u041D\u0430\u0440\u044F\u0434 \u043F\u043E\u0437\u0430 \u0447\u0435\u0440\u0433\u043E\u044E", "crate")
+  },
+  {
+    id: "sparky",
+    name: "\u0415\u043B\u0435\u043A\u0442\u0440\u0438\u043A",
+    arch: "zoner",
+    speed: 1,
+    s3: "rise",
+    fin: { motion: ["D", "F", "D"], button: Btn.LK, range: 160, name: "\u0424\u0430\u0437\u0430-\u043D\u0443\u043B\u044C", kind: "zap" }
+  },
+  {
+    id: "stacker",
+    name: "\u041A\u043E\u043C\u0456\u0440\u043D\u0438\u043A",
+    arch: "grappler",
+    hp: 1120,
+    speed: -1,
+    s3: "plop",
+    m: [["D", "F"], Btn.HP, ["B", "F"], Btn.HP, ["D", "N", "D"], Btn.LP],
+    fin: DROP("\u041F\u0430\u043B\u0435\u0442\u0430 \u0446\u0443\u043A\u0440\u0443", "pallet")
+  },
+  {
+    id: "inspector",
+    name: "\u041E\u0422\u041A",
+    arch: "tricky",
+    speed: 1,
+    s3: "spike",
+    m: [["D", "F"], Btn.LP, ["D", "B"], Btn.LK, ["D", "N", "D"], Btn.HK],
+    fin: DROP("\u0428\u0442\u0430\u043C\u043F \xAB\u0411\u0420\u0410\u041A\xBB", "stamp", ["D", "F", "D"], Btn.LK)
+  },
+  {
+    id: "cleaner",
+    name: "\u041F\u0440\u0438\u0431\u0438\u0440\u0430\u043B\u044C\u043D\u0438\u0446\u044F",
+    arch: "tricky",
+    s3: "plop",
+    m: [["D", "F"], Btn.HP, ["D", "B"], Btn.LK, ["D", "N", "D"], Btn.LP],
+    fin: DROP("\u0412\u0456\u0434\u0440\u043E \u0437 \u0433\u0430\u043D\u0447\u0456\u0440\u043A\u043E\u044E", "bucket", ["F", "B", "F"], Btn.HP)
+  },
+  {
+    id: "drone",
+    name: "\u0414\u0440\u043E\u043D\u0449\u0438\u043A",
+    arch: "zoner",
+    speed: 1,
+    s3: "rise",
+    over: { special1: { startupFrames: 10, projectile: { speed: 1150, box: { x: 50, y: 150, w: 40, h: 26 }, lifetime: 110 } } },
+    fin: DROP("\u0421\u043A\u0438\u0434 \u0437 \u0434\u0440\u043E\u043D\u0430", "grenade", ["B", "F", "D"], Btn.HP)
+  },
+  {
+    id: "cook",
+    name: "\u041A\u0443\u0445\u0430\u0440\u043A\u0430",
+    arch: "grappler",
+    s3: "plop",
+    m: [["D", "F"], Btn.HP, ["B", "F"], Btn.HP, ["D", "N", "D"], Btn.LP],
+    fin: DROP("\u041A\u0430\u0441\u0442\u0440\u0443\u043B\u044F \u0431\u043E\u0440\u0449\u0443", "pot")
+  },
+  {
+    id: "guard",
+    name: "\u0412\u0430\u0445\u0442\u0435\u0440",
+    arch: "rush",
+    hp: 1040,
+    speed: -1,
+    s3: "spike",
+    m: [["D", "F"], Btn.HP, ["B", "F"], Btn.LK, ["D", "N", "D"], Btn.HK],
+    fin: DROP("\u0422\u0443\u0440\u043D\u0456\u043A\u0435\u0442", "turnstile")
+  }
+];
+for (const w of WORKERS) FIGHTERS[w.id] = worker(w);
 var FIGHTER_IDS = Object.keys(FIGHTERS);
 
 // ../shared/src/protocol.ts

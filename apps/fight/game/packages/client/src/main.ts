@@ -7,8 +7,9 @@ import { Controls } from './input/controls';
 import { NetSession, RoomLink } from './net';
 import { DemoAI, LocalVsAI, Training, type DummyMode } from './session';
 import { StageScene, VIEW_H, VIEW_W } from './stage';
-import { closingGuard, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
-import { hud } from './ui/hud';
+import { closingGuard, cloudLoad, cloudSave, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
+import { hud, specialNames } from './ui/hud';
+import { bracketScreen } from './ui/bracket';
 import { CHAR_UI, charIcon } from './chars';
 import type { Difficulty } from './ai';
 import { avatarDataUrl, loadImage, renderAvatar, type CropState } from './avatar';
@@ -38,6 +39,28 @@ const prefs = {
   faceInFight: store.get('faceInFight', true),
 };
 const savePrefs = () => Object.entries(prefs).forEach(([k, v]) => store.set(k, v));
+
+/** Name + avatar also go to Telegram CloudStorage, so the profile follows the player across devices. */
+function saveProfile(): void {
+  if (!user) return;
+  void cloudSave('profile', JSON.stringify({ name: prefs.name, avatar: prefs.avatar, face: prefs.faceInFight, t: Date.now() }));
+  store.set('profileT', Date.now());
+}
+async function loadProfile(): Promise<void> {
+  if (!user) return;
+  const raw = await cloudLoad('profile');
+  if (!raw) { if (prefs.name || prefs.avatar) saveProfile(); return; }
+  try {
+    const p = JSON.parse(raw) as { name?: string; avatar?: string | null; face?: boolean; t?: number };
+    if ((p.t ?? 0) <= store.get('profileT', 0)) return;
+    if (typeof p.name === 'string') prefs.name = p.name.slice(0, 16);
+    if (p.avatar === null || (typeof p.avatar === 'string' && p.avatar.startsWith('data:image/'))) prefs.avatar = p.avatar ?? null;
+    if (typeof p.face === 'boolean') prefs.faceInFight = p.face;
+    savePrefs();
+    store.set('profileT', p.t ?? Date.now());
+  } catch { /* corrupt cloud value: keep local */ }
+}
+void loadProfile();
 sfx.muted = !prefs.sound;
 sfx.announcer = prefs.voice;
 sfx.mode = prefs.audio;
@@ -89,15 +112,17 @@ function on(sel: string, fn: (el: HTMLElement) => void, ev = 'click'): void {
 }
 function esc(s: string): string { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!); }
 
-function demo(): void {
+function demo(force?: [string, string]): void {
   music.play('menu');
   stage.demo = true;
   hud.show(false);
   controls.showPad(false);
   const pool = [...FIGHTER_IDS].sort(() => Math.random() - 0.5);
-  const chars: [string, string] = [pool[0]!, pool[1]!];
+  const chars: [string, string] = force ?? [pool[0]!, pool[1]!];
+  demoChars = chars.join();
   stage.start({ chars, skipIntro: true }, new DemoAI(), { onEnd: () => demo() });
 }
+let demoChars = '';
 
 function vsSplash(chars: [string, string], names: [string, string]): void {
   const el = document.createElement('div');
@@ -153,26 +178,42 @@ function mainMenu(): void {
   on('#ava', () => avatarEditor());
 }
 
-function charCards(selected: string): string {
-  return `<div class="chars">${FIGHTER_IDS.map((id) => {
-    const f = getFighter(id);
-    const desc = CHAR_UI[id]?.desc ?? '';
-    return `<div class="char ${id === selected ? 'sel' : ''}" data-id="${id}"><div class="portrait" style="background-image:url(./assets/portraits/${id}.webp)"></div><div class="cn">${f.name.toUpperCase()}</div><div class="small" style="margin-top:6px;opacity:.7;line-height:1.5">${desc}</div></div>`;
-  }).join('')}</div>`;
+const ARW: Record<string, string> = { D: '↓', U: '↑', N: '', F: '→', B: '←', DF: '↘' };
+const BTN_N: Record<number, string> = { 16: 'HP', 32: 'LP', 64: 'HK', 128: 'LK' };
+const motionText = (m: readonly string[], b: number) => `${m.map((t) => ARW[t] ?? '').filter(Boolean).join(' ')} + ${BTN_N[b] ?? ''}`;
+
+function charTiles(selected: string, attr = 'data-id'): string {
+  return `<div class="tiles">${FIGHTER_IDS.map((id) =>
+    `<div class="tile ${id === selected ? 'sel' : ''}" ${attr}="${id}" title="${esc(getFighter(id).name)}" style="background-image:url(./assets/portraits/${id}.webp)"><span>${esc(getFighter(id).name)}</span></div>`).join('')}</div>`;
+}
+
+function charInfo(id: string): string {
+  const f = getFighter(id);
+  const ui = CHAR_UI[id];
+  const names = specialNames(id);
+  return `<div class="cinfo">
+    <div class="cportrait" style="background-image:url(./assets/portraits/${id}.webp)"></div>
+    <div class="ctext">
+      <div class="cn" style="color:${ui?.color ?? '#fff'}">${charIcon(id)} ${esc(f.name.toUpperCase())}</div>
+      ${ui?.bio ? `<div class="bio">${esc(ui.bio)}</div>` : ''}
+      <div class="cmoves">${f.specials.map((sp, i) => `<div><span>${esc(names[i] ?? '')}</span><b>${motionText(sp.motion, sp.button)}</b></div>`).join('')}
+      <div><span>☠ ${esc(f.finishers[0]!.name)}</span><b>${motionText(f.finishers[0]!.motion, f.finishers[0]!.button)}</b></div></div>
+    </div></div>`;
 }
 
 function charSelect(mode: 'ai' | 'train'): void {
-  let pick = prefs.char;
+  let pick = FIGHTER_IDS.includes(prefs.char) ? prefs.char : 'pyro';
   let diff = prefs.difficulty;
   const render = () => {
-    h(`<div class="panel">
-      <div class="title" style="font-size:20px">ОБЕРИ БІЙЦЯ</div>
-      ${charCards(pick)}
-      ${mode === 'ai' ? `<div class="menu row">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="btn ${d === diff ? 'sel' : ''}" data-d="${d}">${{ easy: 'ЛЕГКО', normal: 'НОРМА', hard: 'ВАЖКО' }[d]}</button>`).join('')}</div>` : ''}
-      <div class="row2"><button class="btn" id="back">НАЗАД</button><button class="btn gold" id="go">БІЙ!</button></div>
+    h(`<div class="panel csel">
+      <div class="title" style="font-size:18px;margin-bottom:6px">ОБЕРИ БІЙЦЯ</div>
+      <div class="cgrid">${charInfo(pick)}${charTiles(pick)}</div>
+      ${mode === 'ai' ? `<div class="menu row">${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="btn small ${d === diff ? 'sel' : ''}" data-d="${d}">${{ easy: 'ЛЕГКО', normal: 'НОРМА', hard: 'ВАЖКО' }[d]}</button>`).join('')}</div>` : ''}
+      <div class="row2"><button class="btn" id="back">НАЗАД</button><button class="btn" id="rnd">🎲 ВИПАДКОВО</button><button class="btn gold" id="go">БІЙ!</button></div>
     </div>`);
-    on('.char', (el) => { pick = el.dataset.id!; render(); });
+    on('.tile', (el) => { pick = el.dataset.id!; sfx.play('whiff'); render(); });
     on('[data-d]', (el) => { diff = el.dataset.d as Difficulty; render(); });
+    on('#rnd', () => { pick = FIGHTER_IDS[Math.floor(Math.random() * FIGHTER_IDS.length)]!; render(); });
     on('#back', () => mainMenu());
     on('#go', () => {
       prefs.char = pick; prefs.difficulty = diff; savePrefs();
@@ -227,6 +268,12 @@ function startTraining(p: string, cpu: string): void {
 
 function movesList(): void {
   const row = (a: string, b: string) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:3px 0;border-bottom:1px dashed #333"><span>${a}</span><span style="color:var(--gold);white-space:nowrap">${b}</span></div>`;
+  const per = FIGHTER_IDS.map((id) => {
+    const f = getFighter(id), n = specialNames(id), ui = CHAR_UI[id];
+    return `<div style="color:${ui?.color ?? '#9fe3ff'};margin:10px 0 6px">${charIcon(id)} ${esc(f.name.toUpperCase())}</div>` +
+      f.specials.map((sp, i) => row(esc(n[i] ?? ''), motionText(sp.motion, sp.button))).join('') +
+      row(`☠ «${esc(f.finishers[0]!.name)}»`, motionText(f.finishers[0]!.motion, f.finishers[0]!.button));
+  }).join('');
   h(`<div class="panel" style="text-align:left;max-width:min(94vw,620px)">
     <div class="title" style="font-size:18px;text-align:center">ПРИЙОМИ</div>
     <div class="small" style="line-height:1.9">
@@ -234,15 +281,12 @@ function movesList(): void {
       ${row('Апперкот (підкидає)', '↓ + HP')}${row('Підсічка (низ)', '↓ + LK')}${row('Кидок (впритул)', '→ + LP')}${row('Удар у стрибку', '↑ + будь-який удар')}${row('Блок / низький блок', 'BLK / ↓ + BLK')}
       <div style="color:#9fe3ff;margin:10px 0 6px">КОМБО-ЛАНЦЮЖКИ (на влучанні)</div>
       ${row('Класика', 'LP → LP → HP → HK')}${row('Під дих', 'LK → HP → ↓+HP')}${row('Завершення спецом', '… → будь-який спецприйом')}${row('Жонглювання', 'після підкидання — спец або удар у стрибку')}
-      <div style="color:#ff9a40;margin:10px 0 6px">🔥 PYRO</div>
-      ${row('Вогняна куля', '↓ ↘ → + HP')}${row('Вогняний ривок', '← → + LK')}${row('Вогняний злет (невразливий)', '→ ↓ ↘ + HP')}
-      <div style="color:#6fd3ff;margin:10px 0 6px">❄️ FROST</div>
-      ${row('Крижана сфера (заморожує)', '↓ ↘ → + LP')}${row('Підкат (низ)', '↓ ↙ ← + LK')}${row('Крижані шипи', '↓ ↓ + HK')}
-      <div style="color:#d36ad0;margin:10px 0 6px">👵 GRANNY</div>
-      ${row('Капець (снаряд)', '↓ ↘ → + HP')}${row('Таран сумкою', '← → + HP')}${row('Пенсійний плюх', '↓ ↓ + LP')}
-      <div style="color:#ff5a5a;margin:10px 0 6px">ДОБИВАННЯ (коли суперник хитається)</div>
-      ${row('Pyro: «Inferno»', '→ → ↓ + HP')}${row('Frost: «Shatter»', '↓ → ↓ + LK')}${row('Granny: «Giant Slipper»', '→ ← → + HP')}${row('Усі: «Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('Усі: «Long Distance Call»', '← → ← + HK')}
-      <div class="muted">На телефоні: SP — спец 1, SP + → — спец 2, SP + ↓ — спец 3.</div>
+      <div style="color:#9fe3ff;margin:10px 0 6px">ПЕРЕЗАРЯДКА</div>
+      ${row('Спецприйоми', '1,5 / 2 / 2,5 с')}${row('HK · апперкот · підсічка', '0,7–1 с')}${row('LP · LK · HP', 'без обмежень')}
+      ${per}
+      <div style="color:#ff5a5a;margin:10px 0 6px">ДОБИВАННЯ ДЛЯ ВСІХ (коли суперник хитається)</div>
+      ${row('«Selfie» (здалеку)', '↓ ↓ ← + LK')}${row('«Long Distance Call»', '← → ← + HK')}
+      <div class="muted">На телефоні: SP — спец 1, SP + → — спец 2, SP + ↓ — спец 3. Підказки зверху екрана заповнюються, поки ти вводиш комбінацію.</div>
     </div>
     <div class="row2"><button class="btn gold" id="back">НАЗАД</button></div></div>`);
   on('#back', () => mainMenu());
@@ -252,7 +296,15 @@ function options(): void {
   const t = (b: boolean) => (b ? 'УВІМК' : 'ВИМК');
   h(`<div class="panel"><div class="title" style="font-size:20px">НАЛАШТУВАННЯ</div>
     <div class="menu">
-      <label class="small" style="text-align:left">ІМ'Я В ЛОБІ<br><input class="code-in" id="nm" maxlength="16" style="width:100%;font-size:14px;letter-spacing:1px;margin-top:6px" value="${esc(prefs.name)}"></label>
+      <div class="profile">
+        <div class="pava" id="pava">${prefs.avatar ? `<img src="${prefs.avatar}" alt="">` : '🙂'}</div>
+        <div style="flex:1;min-width:0;text-align:left">
+          <label class="small">ПРОФІЛЬ · ІМ'Я<br><input class="code-in" id="nm" maxlength="16" style="width:100%;font-size:14px;letter-spacing:1px;margin-top:6px" value="${esc(prefs.name)}" placeholder="${esc(myName())}"></label>
+          <button class="btn small" id="pedit" style="margin-top:8px;width:100%">${prefs.avatar ? 'ЗМІНИТИ АВАТАР' : 'СТВОРИТИ АВАТАР З ФОТО'}</button>
+          <button class="btn small" id="pface" style="margin-top:6px;width:100%">ОБЛИЧЧЯ В БОЮ: ${prefs.faceInFight ? 'УВІМК' : 'ВИМК'}</button>
+        </div>
+      </div>
+      ${user ? '<div class="small" style="opacity:.6">Профіль зберігається у твоєму Telegram і підтягнеться на іншому пристрої.</div>' : ''}
       <button class="btn" id="snd">ЗВУК: ${t(prefs.sound)}</button>
       <button class="btn" id="vc">ДИКТОР: ${t(prefs.voice)}</button>
       <button class="btn" id="bl">КРОВ: ${t(prefs.blood)}</button>
@@ -269,7 +321,10 @@ function options(): void {
   on('#gfx', () => { prefs.gfx = prefs.gfx === 'hd' ? 'retro' : 'hd'; savePrefs(); location.reload(); });
   on('#aud', () => { prefs.audio = prefs.audio === 'hq' ? 'retro' : 'hq'; sfx.mode = prefs.audio; music.mode = prefs.audio; savePrefs(); music.setEnabled(prefs.music && prefs.sound); options(); });
   on('#fs', () => goFullscreen(true));
-  on('#ok', () => { prefs.name = (screenEl.querySelector<HTMLInputElement>('#nm')!.value || '').trim().slice(0, 16); savePrefs(); mainMenu(); });
+  const keepName = () => { prefs.name = (screenEl.querySelector<HTMLInputElement>('#nm')!.value || '').trim().slice(0, 16); savePrefs(); saveProfile(); };
+  on('#pedit', () => { keepName(); avatarEditor(options); });
+  on('#pface', () => { keepName(); prefs.faceInFight = !prefs.faceInFight; savePrefs(); options(); });
+  on('#ok', () => { keepName(); link?.send({ t: 'name', name: myName() }); mainMenu(); });
 }
 
 // ───────── online ─────────
@@ -370,7 +425,7 @@ function myFace(): string | null {
   return prefs.faceInFight ? prefs.avatar : null;
 }
 
-function avatarEditor(): void {
+function avatarEditor(back: () => void = mainMenu): void {
   let st: CropState | null = null;
   const preview = document.createElement('canvas');
   preview.width = preview.height = 220;
@@ -415,27 +470,12 @@ function avatarEditor(): void {
   preview.addEventListener('pointerup', () => { drag = null; });
   on('#comic', (el) => { if (!st) return; st.comic = !st.comic; el.textContent = `МУЛЬТ-ФІЛЬТР: ${st.comic ? 'УВІМК' : 'ВИМК'}`; draw(); });
   on('#fight', (el) => { prefs.faceInFight = !prefs.faceInFight; savePrefs(); el.textContent = `ОБЛИЧЧЯ В БОЮ: ${prefs.faceInFight ? 'УВІМК' : 'ВИМК'}`; });
-  on('#del', () => { prefs.avatar = null; st = null; savePrefs(); link?.send({ t: 'avatar', avatar: null }); draw(); });
-  on('#back', () => mainMenu());
+  on('#del', () => { prefs.avatar = null; st = null; savePrefs(); saveProfile(); link?.send({ t: 'avatar', avatar: null }); draw(); });
+  on('#back', () => back());
   on('#save', () => {
-    if (st) { prefs.avatar = avatarDataUrl(st); savePrefs(); track('avatar_set'); link?.send({ t: 'avatar', avatar: myFace() }); }
-    mainMenu();
+    if (st) { prefs.avatar = avatarDataUrl(st); savePrefs(); saveProfile(); track('avatar_set'); link?.send({ t: 'avatar', avatar: myFace() }); }
+    back();
   });
-}
-
-function bracketHtml(r: RoomSnapshot): string {
-  const nm = (id: string | null) => (id ? esc(r.members.find((m) => m.id === id)?.name ?? '—') : '—');
-  if (r.mode === 'tournament' && r.bracket) {
-    return `<div style="display:flex;gap:10px;justify-content:center;margin:10px 0;overflow-x:auto">${r.bracket.map((round, ri) =>
-      `<div style="display:flex;flex-direction:column;justify-content:space-around;gap:6px;min-width:110px"><div class="small" style="opacity:.6">${ri === r.bracket!.length - 1 ? 'ФІНАЛ' : `РАУНД ${ri + 1}`}</div>${round.map((bm) =>
-        `<div class="small" style="border:2px solid #555;padding:5px;text-align:left;line-height:1.8;${r.current && bm.a === r.current.p1 && bm.b === r.current.p2 ? 'border-color:var(--gold)' : ''}">
-          <div style="${bm.winner && bm.winner === bm.a ? 'color:var(--gold)' : bm.winner ? 'opacity:.45' : ''}">${nm(bm.a)}</div>
-          <div style="${bm.winner && bm.winner === bm.b ? 'color:var(--gold)' : bm.winner ? 'opacity:.45' : ''}">${nm(bm.b)}</div></div>`).join('')}</div>`).join('')}</div>`;
-  }
-  if (r.mode === 'koth' && r.queue.length) {
-    return `<div class="small" style="margin:10px 0;line-height:2">👑 ${nm(r.queue[0] ?? null)}<br>Черга: ${r.queue.slice(1).map(nm).join(' → ') || '—'}</div>`;
-  }
-  return '';
 }
 
 function lobby(l: RoomLink): void {
@@ -453,6 +493,12 @@ function lobby(l: RoomLink): void {
   }
   const me = r.members.find((m) => m.id === l.you);
   const host = !!me?.host;
+  // background shows the upcoming pair already sparring
+  if (r.current && stage.demo) {
+    const ch = (id: string) => r.members.find((m) => m.id === id)?.char ?? 'pyro';
+    const pair: [string, string] = [ch(r.current.p1), ch(r.current.p2)];
+    if (demoChars !== pair.join()) demo(pair);
+  }
   const players = r.members.filter((m) => m.online);
   const phaseText: Record<RoomSnapshot['phase'], string> = {
     lobby: host ? (players.length < 2 ? 'Чекаємо хоча б одного суперника…' : 'Можна починати!') : 'Хост запустить гру',
@@ -462,18 +508,16 @@ function lobby(l: RoomLink): void {
   };
   h(`<div class="panel" style="min-width:min(92vw,520px)">
     <div class="tag" style="margin-bottom:4px">КІМНАТА · ${players.length}/8</div>
-    <div class="code">${l.code}</div>
+    <div class="code" ${r.phase !== 'lobby' ? 'style="font-size:22px;margin:4px 0"' : ''}>${l.code}</div>
     <div class="row2" style="margin-top:0">
       <button class="btn small" id="share">ЗАПРОСИТИ</button>
       <button class="btn small" id="copy">КОПІЮВАТИ ПОСИЛАННЯ</button>
     </div>
-    <div class="menu row" style="margin:12px 0 6px">
-      ${FIGHTER_IDS.map((id) => `<button class="btn small ${me?.char === id ? 'sel' : ''}" data-c="${id}">${charIcon(id)} ${getFighter(id).name.toUpperCase()}</button>`).join('')}
-    </div>
+    ${r.phase !== 'lobby' ? bracketScreen(r, l.you, (id) => (id === l.you ? myFace() : roomFaces.get(id) ?? null)) : ''}
+    ${r.phase === 'lobby' || r.phase === 'results' ? `<div style="margin:10px 0 4px">${charTiles(me?.char ?? prefs.char, 'data-c')}</div>` : ''}
     <div style="text-align:left;margin:8px 0;font-size:9px;line-height:2.1">${r.members.map((m) =>
       `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${(m.id === l.you ? myFace() : roomFaces.get(m.id)) ? `<img src="${m.id === l.you ? myFace() : roomFaces.get(m.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:5px">` : ''}${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
     </div>
-    ${bracketHtml(r)}
     ${host && (r.phase === 'lobby' || r.phase === 'results') ? `
       <div class="menu row"><button class="btn small ${r.mode === 'tournament' ? 'sel' : ''}" data-mode="tournament">ТУРНІР</button><button class="btn small ${r.mode === 'koth' ? 'sel' : ''}" data-mode="koth">ПЕРЕМОЖЕЦЬ ЛИШАЄТЬСЯ</button></div>
       <button class="btn gold" id="start" style="margin-top:10px;width:100%" ${players.length < 2 ? 'disabled' : ''}>${r.phase === 'results' ? 'НОВИЙ РАУНД' : 'ПОЧАТИ'}</button>` :

@@ -1,3 +1,4 @@
+import { traits } from './chars';
 import { Btn, FP, getFighter, type InputBits, type MatchState, type Slot } from '@ak/shared';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -64,7 +65,7 @@ export class AIController {
     const threat = (seen.opState === 'ATTACK' || seen.opState === 'SPECIAL') && seen.dist < 170;
     const projectileIncoming = s.projectiles.some((pr) => pr.owner !== me.slot && Math.abs(pr.x - me.x) / FP < 220);
     if ((threat || projectileIncoming) && this.rand() < this.p.blockChance) {
-      const low = seen.opMove === 'sweep' || (seen.opMove === 'special2' && op.charId === 'frost');
+      const low = seen.opMove === 'sweep' || (seen.opMove === 'special2' && traits(op.charId).lowS2);
       const projHigh = projectileIncoming && !threat;
       if (projHigh && this.rand() < 0.5) return this.holdFor(Btn.DOWN, 18); // duck fireballs
       return this.holdFor(Btn.BLK | (low ? Btn.DOWN : 0), 14);
@@ -72,7 +73,7 @@ export class AIController {
 
     // anti-air: uppercut, or the Rising Flame reversal
     if (seen.opAir && seen.dist < 130 && this.rand() < this.p.antiAir) {
-      this.plan = me.charId === 'pyro' && this.rand() < 0.5 ? [Btn.DOWN | Btn.SP, 0] : [Btn.DOWN, Btn.DOWN | Btn.HP, 0];
+      this.plan = traits(me.charId).s3 === 'rise' && this.rand() < 0.5 ? [Btn.DOWN | Btn.SP, 0] : [Btn.DOWN, Btn.DOWN | Btn.HP, 0];
       return this.plan.shift()!;
     }
 
@@ -86,7 +87,7 @@ export class AIController {
     }
     if (dist > 110) {
       if (r < this.p.special * 0.5) { this.cooldown = 40; return this.press(Btn.SP | fwd); } // dash
-      if (me.charId === 'frost' && dist > 130 && dist < 200 && r < this.p.special) { this.cooldown = 45; return this.press(Btn.SP | Btn.DOWN); } // ice spike
+      if (traits(me.charId).s3 === 'spike' && dist > 130 && dist < 200 && r < this.p.special) { this.cooldown = 45; return this.press(Btn.SP | Btn.DOWN); } // ice spike
       if (r < this.p.aggression) return this.holdFor(fwd, 8);
       if (r < this.p.aggression + 0.1) { this.cooldown = 25; return Btn.UP | fwd; }
       return this.holdFor(back, 6);

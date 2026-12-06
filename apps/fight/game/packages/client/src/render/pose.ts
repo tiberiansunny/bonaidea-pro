@@ -1,3 +1,4 @@
+import { traits } from '../chars';
 import { getFighter, type FighterState } from '@ak/shared';
 
 /**
@@ -136,10 +137,10 @@ function rawPose(f: FighterState): Pose {
         const s = getFighter(f.charId).moves.special1.startupFrames;
         return t < s ? { ...blend(BASE, POSES.windup, clamp01(t / (s * 0.6))), glow: t / s } : blend(POSES.cast, BASE, clamp01((t - s) / 20));
       }
-      if (id === 'special2' && f.charId === 'granny') return strike(f, POSES.ram);
-      if (id === 'special2') return strike(f, f.charId === 'frost' ? POSES.slide : POSES.dash);
-      if (id === 'special3' && f.charId === 'granny') return f.y > 0 ? POSES.plop : strike(f, POSES.crouch);
-      if (id === 'special3') return f.charId === 'frost' ? strike(f, POSES.stomp) : (f.y > 0 ? POSES.rising : strike(f, POSES.crouch));
+      const tr = traits(f.charId);
+      if (id === 'special2') return strike(f, tr.s2 === 'ram' ? POSES.ram : tr.s2 === 'slide' ? POSES.slide : POSES.dash);
+      if (id === 'special3' && tr.s3 === 'plop') return f.y > 0 ? POSES.plop : strike(f, POSES.crouch);
+      if (id === 'special3') return tr.s3 === 'spike' ? strike(f, POSES.stomp) : (f.y > 0 ? POSES.rising : strike(f, POSES.crouch));
       return strike(f, POSES[id as keyof typeof POSES] as Pose ?? BASE);
     }
     case 'HITSTUN': return f.frozen ? POSES.frozen : blend(POSES.hit, BASE, clamp01(t / 18));

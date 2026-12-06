@@ -10,7 +10,7 @@ packages/
     src/constants.ts        all tunables (fixed-point FP = 100 units per px)
     src/input.ts            uint16 input bitmask, numpad dirs, motion matcher, 6-byte packet
     src/types.ts            state / config / event types (state is pure JSON)
-    src/fighters.config.ts  frame data for Pyro & Frost (JSON-compatible)
+    src/fighters.config.ts  frame data: Pyro, Frost, Granny + 12 blue-collar fighters built from archetypes (zoner/rush/grappler/tricky)
     src/sim.ts              createMatch / step / cloneState / hashState / rematch
     tests/                  Vitest: determinism, combat, specials, match flow
   client/   Vite + Phaser 3: procedural fighters (pose.ts + fighterView.ts), DOM HUD/menus, touch pad, AI, Web Audio, net.ts
@@ -28,7 +28,9 @@ release.sh  tests → builds client + bundles worker into ../public and ../worke
 ## Input
 Bits: UP DOWN LEFT RIGHT HP LP HK LK BLK SP (10 bits → uint16). The spec said 1 byte, but 10 buttons don't fit, so a packet is 6 bytes (u32 frame + u16 bits).
 Directions are absolute; the engine converts them to forward/back by facing.
-Motions use a 12-frame history; button presses are buffered 4 frames and don't age during hitstop.
+Motions use a 20-frame history; button presses are buffered 4 frames and don't age during hitstop.
+Cooldowns: `FighterState.cd` indexed by `CD_MOVES` (specials 90/120/150 frames, HK/uppercut/sweep 40–60), per-move override `MoveData.cooldown`.
+Stages: client-only (`MatchConfig.stage`); local = random per match, online = seed % STAGES.length; rounds keep the stage.
 Mobile: `SP` = special1, `SP + forward` = special2.
 
 ## Rules implemented (M1)

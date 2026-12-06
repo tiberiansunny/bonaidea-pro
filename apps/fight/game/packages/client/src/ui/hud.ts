@@ -1,4 +1,7 @@
-import { getFighter, ROUNDS_TO_WIN, type MatchState } from '@ak/shared';
+import { cooldownOf, CD_MOVES, getFighter, motionProgress, ROUNDS_TO_WIN, type MatchState, type MoveId, type MotionToken } from '@ak/shared';
+
+const BTN: Record<number, string> = { 16: 'HP', 32: 'LP', 64: 'HK', 128: 'LK' };
+const MOVE_NAMES: Record<string, [string, string, string]> = {};
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -19,6 +22,64 @@ class Hud {
   private quipEl = $('quip');
   private quipT = 0;
   private quipBusyUntil = 0;
+  private movesEl = $('moves');
+  private local: number | null = null;
+  private mvCache: { el: HTMLElement; fill: HTMLElement; cd: HTMLElement; motion: MotionToken[]; move: MoveId; len: number; last: string }[] = [];
+  private mvFacing = 0;
+  private mvChar = '';
+
+  /** Special-move hint chips for the local player (null hides them). */
+  setLocal(slot: number | null, s?: MatchState): void {
+    this.local = slot;
+    this.mvChar = '';
+    this.movesEl.hidden = slot === null;
+    if (slot !== null && s) this.buildMoves(s);
+  }
+
+  private buildMoves(s: MatchState): void {
+    const f = s.fighters[this.local!]!;
+    const def = getFighter(f.charId);
+    const arrow = (t: MotionToken) => {
+      const fw = f.facing > 0 ? '→' : '←', bk = f.facing > 0 ? '←' : '→';
+      return ({ D: '↓', U: '↑', N: '', F: fw, B: bk, DF: f.facing > 0 ? '↘' : '↙' } as const)[t];
+    };
+    const sp = ['SP', 'SP+' + (f.facing > 0 ? '→' : '←'), 'SP+↓'];
+    const names = specialNames(f.charId);
+    this.movesEl.classList.toggle('p2', this.local === 1);
+    this.movesEl.innerHTML = '';
+    this.mvCache = def.specials.map((d, i) => {
+      const el = document.createElement('div');
+      el.className = 'mv';
+      el.innerHTML = `<div class="fill"></div><div class="cd"></div><span class="k">${d.motion.map(arrow).filter(Boolean).join('')}<i>${BTN[d.button] ?? ''}</i></span><span class="n">${names[i] ?? ''}</span><span class="sp">${sp[i]}</span>`;
+      this.movesEl.appendChild(el);
+      return { el, fill: el.querySelector<HTMLElement>('.fill')!, cd: el.querySelector<HTMLElement>('.cd')!, motion: d.motion, move: d.move, len: d.motion.length + 1, last: '' };
+    });
+    this.mvFacing = f.facing;
+    this.mvChar = f.charId;
+  }
+
+  private updateMoves(s: MatchState): void {
+    if (this.local === null) return;
+    const f = s.fighters[this.local]!;
+    if (this.mvChar !== f.charId || (this.mvFacing !== f.facing && f.state !== 'SPECIAL')) this.buildMoves(s);
+    const def = getFighter(f.charId);
+    for (const m of this.mvCache) {
+      const prog = motionProgress(f.history, m.motion, 14);
+      const ci = CD_MOVES.indexOf(m.move);
+      const cdLeft = ci >= 0 ? f.cd[ci]! : 0;
+      const cdPct = cdLeft > 0 ? Math.round((cdLeft / Math.max(1, cooldownOf(def, m.move))) * 100) : 0;
+      const doing = f.state === 'SPECIAL' && f.moveId === m.move && f.stateFrame < 3;
+      const pct = doing ? 100 : Math.round((prog / m.len) * 100);
+      const key = `${pct}|${cdPct}|${doing}`;
+      if (key === m.last) continue;
+      m.last = key;
+      m.fill.style.width = `${pct}%`;
+      m.cd.style.height = `${cdPct}%`;
+      m.el.classList.toggle('hot', prog > 0 && prog >= m.motion.length);
+      m.el.classList.toggle('cool', cdPct > 0);
+      if (doing) { m.el.classList.remove('done'); void m.el.offsetWidth; m.el.classList.add('done'); }
+    }
+  }
 
   combo(slot: number, hits: number, dmg: number): void {
     const el = this.comboEl[slot]!;
@@ -58,6 +119,7 @@ class Hud {
       const w = '●'.repeat(Math.min(f.roundWins, ROUNDS_TO_WIN));
       if (this.wins[i]!.textContent !== w) this.wins[i]!.textContent = w;
     });
+    this.updateMoves(s);
     const t = String(Math.ceil(s.timer / 60)).padStart(2, '0');
     if (this.last[2] !== t) { this.timer.textContent = t; this.last[2] = t; }
     const pingText = waiting ?? (ping !== null ? `${ping} ms` : '');
@@ -90,3 +152,14 @@ class Hud {
 }
 
 export const hud = new Hud();
+
+/** Short Ukrainian names of each fighter's three specials (HUD hint chips). */
+export function specialNames(id: string): [string, string, string] {
+  return MOVE_NAMES[id] ?? (({
+    pyro: ['Фаєрбол', 'Ривок', 'Злет'], frost: ['Крижана куля', 'Підкат', 'Шипи'], granny: ['Капець', 'Таран сумкою', 'Плюх'],
+    master: ['Кидок ключа', 'Таран', 'Апперкот'], solder: ['Крапля олова', 'Ривок', 'Іскри'], librarian: ['«Ш-ш-ш!»', 'Підкат', 'Стос книг'],
+    welder: ['Дуга', 'Ривок', 'Сніп іскор'], sergeant: ['Кирзач', 'Марш-кидок', 'Присід'], sparky: ['Блискавка', 'Ривок', 'Розряд'],
+    stacker: ['Коробка', 'Таран', 'Пресування'], inspector: ['Штамп', 'Підкат', 'Пломби'], cleaner: ['Мило', 'Підкат', 'Плюх'],
+    drone: ['Скид', 'Ривок', 'Злет'], cook: ['Вареник', 'Таран', 'Плюх'], guard: ['Ліхтар', 'Таран', 'Турнікет'],
+  } as Record<string, [string, string, string]>)[id] ?? ['Спец 1', 'Спец 2', 'Спец 3']);
+}

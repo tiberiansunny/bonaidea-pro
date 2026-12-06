@@ -14,11 +14,13 @@ export class Arena {
   private braziers: number[] = [];
   private t = 0;
   private colG!: Phaser.GameObjects.Graphics;
+  private sky: Phaser.GameObjects.Graphics | null = null;
 
   constructor(private scene: Phaser.Scene, private w: number, private h: number, private groundY: number, private stageW: number) {
     const gy = groundY;
     // sky
     const sky = scene.add.graphics().setDepth(0).setScrollFactor(0);
+    this.sky = sky;
     sky.fillGradientStyle(0x120a26, 0x120a26, 0x7a2f48, 0x7a2f48, 1);
     sky.fillRect(0, 0, w, gy * 0.62);
     sky.fillGradientStyle(0x7a2f48, 0x7a2f48, 0xd9703f, 0xd9703f, 1);
@@ -147,8 +149,17 @@ export class Arena {
     return g;
   }
 
+  private visible = true;
+  setVisible(v: boolean): void {
+    this.visible = v;
+    for (const l of this.layers) l.o.setVisible(v);
+    this.fireG.setVisible(v); this.fogG.setVisible(v); this.emberG.setVisible(v);
+    this.sky?.setVisible(v);
+  }
+
   /** camX = world x at the left edge of the screen (screen px). */
   update(camX: number): void {
+    if (!this.visible) return;
     this.t++;
     for (const l of this.layers) l.o.x = -camX * l.factor;
     const off = -camX * 0.78;

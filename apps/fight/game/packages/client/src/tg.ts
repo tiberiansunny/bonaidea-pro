@@ -84,3 +84,27 @@ export function closingGuard(on: boolean): void {
   if (!w) return;
   if (on) w.enableClosingConfirmation?.(); else w.disableClosingConfirmation?.();
 }
+
+// ───────── Telegram CloudStorage (values ≤ 4096 chars → chunked) ─────────
+type Cloud = { setItem(k: string, v: string, cb?: (e: unknown, ok?: boolean) => void): void; getItem(k: string, cb: (e: unknown, v?: string) => void): void };
+const cloud = (): Cloud | null => ((tg() as unknown as { CloudStorage?: Cloud; isVersionAtLeast?: (v: string) => boolean } | null)?.isVersionAtLeast?.('6.9') ? (tg() as unknown as { CloudStorage: Cloud }).CloudStorage : null);
+const cGet = (c: Cloud, k: string) => new Promise<string>((res) => { const t = setTimeout(() => res(''), 2500); c.getItem(k, (e, v) => { clearTimeout(t); res(e ? '' : v ?? ''); }); });
+const cSet = (c: Cloud, k: string, v: string) => new Promise<boolean>((res) => { const t = setTimeout(() => res(false), 2500); c.setItem(k, v, (e) => { clearTimeout(t); res(!e); }); });
+const CHUNK = 4000;
+
+export async function cloudSave(key: string, value: string): Promise<boolean> {
+  const c = cloud();
+  if (!c) return false;
+  const n = Math.ceil(value.length / CHUNK);
+  const parts = await Promise.all(Array.from({ length: n }, (_, i) => cSet(c, `${key}_${i}`, value.slice(i * CHUNK, (i + 1) * CHUNK))));
+  return parts.every(Boolean) && cSet(c, `${key}_n`, String(n));
+}
+
+export async function cloudLoad(key: string): Promise<string | null> {
+  const c = cloud();
+  if (!c) return null;
+  const n = Number(await cGet(c, `${key}_n`)) || 0;
+  if (!n || n > 30) return null;
+  const parts = await Promise.all(Array.from({ length: n }, (_, i) => cGet(c, `${key}_${i}`)));
+  return parts.some((p) => !p) ? null : parts.join('');
+}

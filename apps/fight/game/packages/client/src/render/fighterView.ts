@@ -1,3 +1,4 @@
+import { traits } from '../chars';
 import Phaser from 'phaser';
 import { FP, type FighterState } from '@ak/shared';
 import { blend, poseFor, type Pose } from './pose';
@@ -5,12 +6,25 @@ import { blend, poseFor, type Pose } from './pose';
 /** Original character looks (not based on any existing franchise). */
 export interface Look {
   skin: number; top: number; pants: number; accent: number; dark: number; glow: number;
-  style: 'brawler' | 'hooded' | 'granny';
+  style: 'brawler' | 'hooded' | 'granny' | 'worker';
+  hat?: number; // worker headwear colour
 }
 export const LOOKS: Record<string, Look> = {
   pyro: { skin: 0xd99a6c, top: 0x2b2b2b, pants: 0x8c2a1c, accent: 0xff8a1f, dark: 0x1a0c08, glow: 0xffa030, style: 'brawler' },
   frost: { skin: 0xe8c4a8, top: 0xdfeaf2, pants: 0x2a4e78, accent: 0x6fd3ff, dark: 0x0d1a2a, glow: 0x9fe8ff, style: 'hooded' },
   granny: { skin: 0xe9b998, top: 0x6b3f7a, pants: 0x8a7f74, accent: 0xd8364a, dark: 0x1a0f14, glow: 0xff7ad8, style: 'granny' },
+  master: { skin: 0xd9a07a, top: 0x2a3a6a, pants: 0x2a3a6a, accent: 0xf08a24, dark: 0x10141e, glow: 0xffa040, style: 'worker', hat: 0xf08a24 },
+  solder: { skin: 0xe8c0a0, top: 0x3a8a5a, pants: 0x3a3a44, accent: 0x9ad0b0, dark: 0x0e1a14, glow: 0x7af0a0, style: 'worker', hat: 0x6a6a6a },
+  librarian: { skin: 0xecc6a8, top: 0xc9a36b, pants: 0x5a3a4a, accent: 0x8a3a3a, dark: 0x1a120c, glow: 0xffe0a0, style: 'worker', hat: 0x6a4a3a },
+  welder: { skin: 0xc8906a, top: 0x6a4a2a, pants: 0x3a3a3a, accent: 0xffb347, dark: 0x140e08, glow: 0xffc060, style: 'worker', hat: 0x4a4a4a },
+  sergeant: { skin: 0xd8a080, top: 0x5a6a3a, pants: 0x5a6a3a, accent: 0x3a4a24, dark: 0x10140a, glow: 0xc8e070, style: 'worker', hat: 0x4a5a2a },
+  sparky: { skin: 0xe0b090, top: 0xd8d030, pants: 0x2a3a5a, accent: 0xffe04a, dark: 0x141408, glow: 0xfff27a, style: 'worker', hat: 0xffd020 },
+  stacker: { skin: 0xd8a888, top: 0x6a6a72, pants: 0x3a3a44, accent: 0xd8e030, dark: 0x101014, glow: 0xffd080, style: 'worker' },
+  inspector: { skin: 0xf0c8b0, top: 0xf0f0f0, pants: 0x3a3a4a, accent: 0xe44b4b, dark: 0x141418, glow: 0xff8080, style: 'worker', hat: 0xc0402a },
+  cleaner: { skin: 0xe8b898, top: 0x3a6aaa, pants: 0x3a6aaa, accent: 0xff8ab0, dark: 0x0c1420, glow: 0x9fd8ff, style: 'worker', hat: 0x2a5aa0 },
+  drone: { skin: 0xd8a888, top: 0x5a6a3a, pants: 0x5a6a3a, accent: 0x2a2a2a, dark: 0x10140a, glow: 0xa8e070, style: 'worker', hat: 0x4a5a2a },
+  cook: { skin: 0xe8b898, top: 0xf2f2f2, pants: 0x4a4a54, accent: 0xe46b4b, dark: 0x141414, glow: 0xffa080, style: 'worker', hat: 0xffffff },
+  guard: { skin: 0xd8a888, top: 0x2a3a5a, pants: 0x2a2a3a, accent: 0xd8b04a, dark: 0x0a0e18, glow: 0xfff0b0, style: 'worker', hat: 0x1a2a4a },
 };
 
 const SEG = { torso: 56, upperArm: 28, foreArm: 28, thigh: 40, shin: 40, head: 12 };
@@ -20,11 +34,23 @@ interface V { x: number; y: number }
 const xy = (v: V): [number, number] => [v.x, v.y];
 
 /** Cutout rig (AI-painted parts on the procedural skeleton). Fractions are of each part's height. */
-interface CutRig { torso: { neck: number; hip: number }; head: { nx: number; ny: number; h: number }; farm: number; shin: number }
+interface CutRig { torso: { neck: number; hip: number }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
 export const CUT_RIGS: Record<string, CutRig> = {
   pyro: { torso: { neck: 0.04, hip: 0.8 }, head: { nx: 0.6, ny: 0.94, h: 50 }, farm: 0.58, shin: 0.8 },
   frost: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.55, ny: 0.74, h: 50 }, farm: 0.6, shin: 0.72 },
-  granny: { torso: { neck: 0.03, hip: 0.37 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.56 },
+  granny: { torso: { neck: 0.03, hip: 0.47 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.8 },
+  master: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.7 },
+  solder: { torso: { neck: 0.03, hip: 0.65 }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.78 },
+  librarian: { torso: { neck: 0.03, hip: 0.5 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.8 },
+  welder: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.72 },
+  sergeant: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.55 },
+  sparky: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.72 },
+  stacker: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.62 },
+  inspector: { torso: { neck: 0.03, hip: 0.55 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.85 },
+  cleaner: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.72 },
+  drone: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.65 },
+  cook: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.75 },
+  guard: { torso: { neck: 0.03, hip: 0.92 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.75 },
 };
 const PART_ORDER = ['bthigh', 'bshin', 'buarm', 'bfarm', 'fthigh', 'fshin', 'torso', 'head', 'fuarm', 'ffarm'] as const;
 type PartKey = (typeof PART_ORDER)[number];
@@ -288,7 +314,7 @@ export class FighterView {
     // ── strike trail (active frames) ──
     const m = f.moveId;
     if ((f.state === 'ATTACK' || f.state === 'SPECIAL') && m && m !== 'throw' && m !== 'special1') {
-      const kick = m === 'lk' || m === 'hk' || m === 'sweep' || m === 'jumpKick' || (m === 'special2' && f.charId === 'frost');
+      const kick = m === 'lk' || m === 'hk' || m === 'sweep' || m === 'jumpKick' || (m === 'special2' && traits(f.charId).s2 === 'slide');
       const tip = kick ? fla : faw;
       const P = pt(tip.x, tip.y);
       const tr = this.trail[0] ?? (this.trail[0] = { a: [], c: L.glow });
@@ -368,7 +394,7 @@ export class FighterView {
         along(shoulder, up, 4, -14), along(shoulder, up, 6, 15),
         along(hip, up, 14, 12), along(hip, up, 0, 11), along(hip, up, 0, -12), along(hip, up, 14, -13),
       ];
-      poly(chest, tint(L.skin));
+      poly(chest, tint(L.style === 'worker' ? L.top : L.skin));
       // tank top (leaves shoulders bare)
       poly([along(shoulder, up, 0, -10), along(shoulder, up, 1, 11), along(hip, up, 10, 12), along(hip, up, 0, 11), along(hip, up, 0, -12), along(hip, up, 10, -13)], tint(L.top), false);
       poly([along(shoulder, up, 0, -10), along(shoulder, up, 0, -2), along(hip, up, 0, -6), along(hip, up, 0, -12)], shade(L.top), false, 0.5);
@@ -449,11 +475,22 @@ export class FighterView {
       this.face = this.scene.add.image(0, 0, key!).setDepth((this.g.depth ?? 10) + 0.25);
     }
     const im = this.face;
-    // the drawn head is hidden; the face sits on the same spot, tilting with the neck
-    this.parts.head?.setVisible(false);
-    const diam = (this.look.style === 'granny' ? 34 : 36) * s;
     const ang = Math.atan2(H.y - N.y, H.x - N.x) + Math.PI / 2;
-    im.setVisible(true).setPosition(H.x, H.y - 2 * s).setRotation(ang).setFlipX(dir < 0).setScale(diam / im.width);
+    const head = this.parts.head;
+    if (head && this.rig) {
+      // cut-out rig: keep the painted head (hair, neck, ears) and lay the face over its face area
+      const r = this.rig.head, hh = r.h * s;
+      const up = { x: Math.sin(ang), y: -Math.cos(ang) };
+      const fw = { x: Math.cos(ang) * dir, y: Math.sin(ang) * dir };
+      const ux = (r.ny - 1 + (r.fy ?? 0.5)) * hh, fx = (0.56 - r.nx) * hh * 0.9;
+      const cx = N.x + up.x * ux + fw.x * fx, cy = N.y + up.y * ux + fw.y * fx;
+      head.setVisible(true);
+      im.setVisible(true).setPosition(cx, cy).setRotation(ang).setFlipX(dir < 0).setScale((Math.min(hh, 52 * s) * 0.66) / im.width);
+    } else {
+      this.parts.head?.setVisible(false);
+      const diam = (this.look.style === 'granny' ? 38 : 40) * s;
+      im.setVisible(true).setPosition(H.x, H.y - 3 * s).setRotation(ang).setFlipX(dir < 0).setScale(diam / im.width);
+    }
     if (flashing) im.setTintFill(0xffffff);
     else im.setTint(frozen ? 0xa8e4ff : char > 0 ? mix(0xffffff, 0x2a2020, char) : 0xffffff);
   }
@@ -506,6 +543,13 @@ export class FighterView {
     }
     limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, false);
     limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false);
+    if ((globalThis as { __rigDebug?: boolean }).__rigDebug) {
+      const L = (a: V, b: V, c: number) => { const A = P(a), B = P(b); this.fg.lineStyle(2, c, 0.9).lineBetween(A.x, A.y, B.x, B.y); };
+      L(j.hip!, j.neck!, 0xffffff); L(j.neck!, j.headC!, 0xffffff);
+      L(j.bhip!, j.blk!, 0x4060ff); L(j.blk!, j.bla!, 0x4060ff); L(j.bsh!, j.bae!, 0x4060ff); L(j.bae!, j.baw!, 0x4060ff);
+      L(j.fhip!, j.flk!, 0xff4040); L(j.flk!, j.fla!, 0xff4040); L(j.fsh!, j.fae!, 0xff4040); L(j.fae!, j.faw!, 0xff4040);
+      for (const q of Object.values(j)) { const Q = P(q); this.fg.fillStyle(0x00ff00, 1).fillCircle(Q.x, Q.y, 2.5); }
+    }
     if (this.look.style === 'granny') {
       // rolling pin in front of the hand
       const fae = j.fae!, faw = j.faw!;
@@ -584,6 +628,19 @@ export class FighterView {
       const tl = { x: tail1.x - dir * (16 + secondary * 20) * s, y: tail1.y + (6 + Math.sin(tick / 6) * 3) * s };
       g.lineStyle(6 * s, OUT, 1).lineBetween(tail1.x, tail1.y, tl.x, tl.y);
       g.lineStyle(4 * s, tint(L.accent), 1).lineBetween(tail1.x, tail1.y, tl.x, tl.y);
+    } else if (L.style === 'worker') {
+      // cap / helmet in the trade colour
+      if (L.hat !== undefined) {
+        const c1 = loc(-R - 1, 3), c2 = loc(R + 1, 4), top = loc(0, R + 3), peak = loc(R + 9, 3);
+        g.fillStyle(OUT, 1).fillTriangle(c1.x, c1.y, c2.x, c2.y, top.x, top.y).fillCircle((c1.x + c2.x) / 2, (c1.y + c2.y) / 2 - 4 * s, (R - 1) * s);
+        g.fillStyle(tint(L.hat), 1).fillCircle((c1.x + c2.x) / 2, (c1.y + c2.y) / 2 - 4 * s, (R - 2.5) * s);
+        g.lineStyle(4 * s, tint(L.hat), 1).lineBetween(c2.x, c2.y, peak.x, peak.y);
+      }
+      g.fillStyle(0x1a0c08, 1).fillRect(eye.x - 3 * s, eye.y - 3.5 * s, 6 * s, 1.6 * s);
+      g.fillStyle(hurt ? 0x1a0c08 : 0xffffff, 1).fillRect(eye.x - 1.5 * s, eye.y - 1.5 * s, 3 * s, 2.5 * s);
+      if (!hurt) g.fillStyle(0x1a0c08, 1).fillRect(eye.x + (dir > 0 ? 0 : -1) * s, eye.y - 1.2 * s, 1.5 * s, 2 * s);
+      const mo = loc(7, -8);
+      g.lineStyle(1.4 * s, 0x5a2a1a, 1).lineBetween(mo.x - 2.5 * s, mo.y, mo.x + 2.5 * s, mo.y);
     } else {
       // headband with flowing tails
       const hb1 = loc(-R, 4), hb2 = loc(R - 1, 5);

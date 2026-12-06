@@ -33,6 +33,7 @@ function createFighter(slot: Slot, charId: string): FighterState {
     comboDamage: 0,
     juggle: 0,
     jumpDir: 0,
+    cd: CD_MOVES.map(() => 0),
   };
 }
 
@@ -157,7 +158,19 @@ function consumePress(f: FighterState, btn: PressButton): boolean {
 const hasPress = (f: FighterState, btn: PressButton) => f.pressAge[PRESS_BUTTONS.indexOf(btn)]! <= PRESS_BUFFER_FRAMES;
 const curDir = (f: FighterState) => f.history[f.history.length - 1]!;
 
+export const CD_MOVES: MoveId[] = ['hp', 'hk', 'uppercut', 'sweep', 'special1', 'special2', 'special3'];
+export const DEFAULT_COOLDOWN: Partial<Record<MoveId, number>> = { hk: 40, uppercut: 60, sweep: 45, special1: 90, special2: 120, special3: 150 };
+export function cooldownOf(def: FighterDef, id: MoveId): number {
+  return def.moves[id].cooldown ?? DEFAULT_COOLDOWN[id] ?? 0;
+}
+function ready(f: FighterState, id: MoveId): boolean {
+  const i = CD_MOVES.indexOf(id);
+  return i < 0 || f.cd[i]! <= 0;
+}
+
 function startMove(s: MatchState, f: FighterState, id: MoveId): void {
+  const ci = CD_MOVES.indexOf(id);
+  if (ci >= 0) f.cd[ci] = cooldownOf(getFighter(f.charId), id);
   const isSpecial = id === 'special1' || id === 'special2' || id === 'special3';
   setState(f, isSpecial ? 'SPECIAL' : 'ATTACK');
   f.stateFrame = 0;
@@ -169,7 +182,7 @@ function startMove(s: MatchState, f: FighterState, id: MoveId): void {
 
 function canStartSpecial(f: FighterState, id: MoveId, def: FighterDef): boolean {
   const m = def.moves[id];
-  return !(m.projectile && f.projectileOut);
+  return !(m.projectile && f.projectileOut) && ready(f, id);
 }
 
 /** Returns the special/fatality move requested this frame, consuming the button press. */
@@ -224,12 +237,12 @@ function tryFatality(s: MatchState, f: FighterState, o: FighterState, def: Fight
   f.vx = 0;
   setState(o, 'KO');
   s.fatality = true;
-  s.finisher = { slot: f.slot, kind: fat.kind, name: fat.name };
+  s.finisher = { slot: f.slot, kind: fat.kind, name: fat.name, ...(fat.object ? { object: fat.object } : {}) };
   f.roundWins++;
   s.winner = f.slot;
   s.projectiles = [];
   setPhase(s, 'FATALITY');
-  s.events.push({ type: 'fatality', slot: f.slot, name: fat.name, kind: fat.kind });
+  s.events.push({ type: 'fatality', slot: f.slot, name: fat.name, kind: fat.kind, ...(fat.object ? { object: fat.object } : {}) });
   return true;
 }
 
@@ -256,10 +269,10 @@ function actionable(s: MatchState, f: FighterState, o: FighterState, bits: Input
     return;
   }
 
-  if (consumePress(f, Btn.HP)) return startMove(s, f, isDown(d) ? 'uppercut' : 'hp');
-  if (consumePress(f, Btn.LK)) return startMove(s, f, isDown(d) ? 'sweep' : 'lk');
-  if (consumePress(f, Btn.LP)) return startMove(s, f, 'lp');
-  if (consumePress(f, Btn.HK)) return startMove(s, f, 'hk');
+  const normal: [PressButton, MoveId][] = [[Btn.HP, isDown(d) ? 'uppercut' : 'hp'], [Btn.LK, isDown(d) ? 'sweep' : 'lk'], [Btn.LP, 'lp'], [Btn.HK, 'hk']];
+  for (const [btn, id] of normal) {
+    if (hasPress(f, btn) && ready(f, id)) { consumePress(f, btn); return startMove(s, f, id); }
+  }
 
   if (bits & Btn.BLK) {
     f.blockLow = isDown(d);
@@ -275,6 +288,7 @@ function actionable(s: MatchState, f: FighterState, o: FighterState, bits: Input
 
 function updateFighter(s: MatchState, f: FighterState, o: FighterState, bits: InputBits, controllable: boolean): void {
   const def = getFighter(f.charId);
+  for (let i = 0; i < f.cd.length; i++) if (f.cd[i]! > 0) f.cd[i]!--;
   const st = f.state;
 
   if (ACTIONABLE.has(st)) {
@@ -301,7 +315,7 @@ function updateFighter(s: MatchState, f: FighterState, o: FighterState, bits: In
       const down = isDown(curDir(f));
       const chain: [PressButton, MoveId][] = [[Btn.HP, down ? 'uppercut' : 'hp'], [Btn.LK, down ? 'sweep' : 'lk'], [Btn.LP, 'lp'], [Btn.HK, 'hk']];
       for (const [btn, id] of chain) {
-        if (m.cancelableInto.includes(id) && hasPress(f, btn)) { consumePress(f, btn); startMove(s, f, id); return finishUpdate(s, f, def); }
+        if (m.cancelableInto.includes(id) && hasPress(f, btn) && ready(f, id)) { consumePress(f, btn); startMove(s, f, id); return finishUpdate(s, f, def); }
       }
     }
     if (m.dash) f.vx = isActive(f, m) ? m.dash.speed * f.facing : 0;

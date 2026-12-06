@@ -45,6 +45,8 @@ export interface MoveData {
   hitLevel: HitLevel;
   hitbox: Box | null;
   cancelableInto: MoveId[];
+  /** frames after the move starts before it can be used again */
+  cooldown?: number;
   hitstop?: number;
   knockdown?: boolean;
   launch?: { vx: number; vy: number };
@@ -77,8 +79,8 @@ export interface FighterDef {
   finishers: FinisherDef[];
 }
 
-export type FinisherKind = 'burn' | 'shatter' | 'selfie' | 'kick' | 'slipper';
-export interface FinisherDef { motion: MotionToken[]; button: PressButton; range: number; name: string; kind: FinisherKind }
+export type FinisherKind = 'burn' | 'shatter' | 'selfie' | 'kick' | 'slipper' | 'drop' | 'zap';
+export interface FinisherDef { motion: MotionToken[]; button: PressButton; range: number; name: string; kind: FinisherKind; object?: string }
 
 export type FighterStateId =
   | 'IDLE'
@@ -125,6 +127,7 @@ export interface FighterState {
   comboDamage: number;
   juggle: number; // air re-hits during this knockdown
   jumpDir: number; // -1 back, 0 up, 1 forward (set during the pre-jump squat)
+  cd: number[]; // remaining cooldown frames, indexed by CD_MOVES
 }
 
 export interface ProjectileState {
@@ -152,7 +155,7 @@ export type GameEvent =
   | { type: 'ko'; loser: Slot | 'both' }
   | { type: 'timeUp' }
   | { type: 'finishHim'; loser: Slot }
-  | { type: 'fatality'; slot: Slot; name: string; kind: FinisherKind }
+  | { type: 'fatality'; slot: Slot; name: string; kind: FinisherKind; object?: string }
   | { type: 'combo'; attacker: Slot; hits: number; damage: number }
   | { type: 'juggle'; attacker: Slot }
   | { type: 'roundEnd'; winner: Slot | 'draw' }
@@ -160,6 +163,7 @@ export type GameEvent =
 
 export interface MatchConfig {
   chars: [string, string];
+  stage?: string;
   skipIntro?: boolean;
   seed?: number;
 }
@@ -176,7 +180,7 @@ export interface MatchState {
   roundWinner: Slot | 'draw' | null;
   winner: Slot | 'draw' | null;
   fatality: boolean;
-  finisher: { slot: Slot; kind: FinisherKind; name: string } | null;
+  finisher: { slot: Slot; kind: FinisherKind; name: string; object?: string } | null;
   rng: number; // deterministic LCG state (AI / cosmetics)
   config: MatchConfig;
   events: GameEvent[]; // emitted this tick only, excluded from hash

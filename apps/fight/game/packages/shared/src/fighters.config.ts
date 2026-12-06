@@ -1,5 +1,6 @@
 import { Btn } from './input.js';
-import type { Box, FighterDef, MoveData, MoveId } from './types.js';
+import type { Box, FighterDef, FinisherDef, MoveData, MoveId } from './types.js';
+import type { MotionToken, PressButton } from './input.js';
 
 /**
  * Frame-data-driven roster. Everything below is plain JSON-compatible data,
@@ -197,6 +198,115 @@ export const FIGHTERS: Record<string, FighterDef> = {
     ],
   },
 };
+
+
+// ───────────────────────── blue-collar roster ─────────────────────────
+// Archetype templates keep 12 extra fighters data-only and balanced against the original three.
+
+type Arch = 'zoner' | 'rush' | 'grappler' | 'tricky';
+interface WorkerSpec {
+  id: string; name: string; arch: Arch; hp?: number; speed?: number;
+  /** special motions: projectile, dash, third special */
+  m?: [MotionToken[], number, MotionToken[], number, MotionToken[], number];
+  s3: 'rise' | 'spike' | 'plop';
+  fin: FinisherDef;
+  over?: Partial<Record<MoveId, Partial<MoveData>>>;
+}
+
+const ARCH: Record<Arch, Partial<Record<MoveId, Partial<MoveData>>>> = {
+  zoner: {
+    special1: { startupFrames: 12, damage: 80, projectile: { speed: 1000, box: { x: 50, y: 118, w: 38, h: 28 }, lifetime: 120 } },
+    hp: { damage: 55 },
+  },
+  rush: {
+    special2: { startupFrames: 6, activeFrames: 16, damage: 95, dash: { speed: 1500 } },
+    lp: { recoveryFrames: 7 }, special1: { startupFrames: 16, damage: 75, projectile: { speed: 850, box: { x: 50, y: 118, w: 34, h: 26 }, lifetime: 110 } },
+  },
+  grappler: {
+    throw: { damage: 150, throwRange: 90 },
+    hp: { startupFrames: 8, damage: 72, knockback: 750, hitbox: { x: 30, y: 120, w: 90, h: 30 } },
+    special1: { startupFrames: 18, damage: 85, projectile: { speed: 750, box: { x: 50, y: 100, w: 46, h: 40 }, lifetime: 120 } },
+    special2: { startupFrames: 10, activeFrames: 12, damage: 115, hitbox: { x: 15, y: 60, w: 65, h: 100 }, dash: { speed: 1200 }, launch: { vx: 550, vy: 900 } },
+  },
+  tricky: {
+    special1: { startupFrames: 14, damage: 40, chipDamage: 0, hitstun: 0, knockback: 0, projectile: { speed: 750, box: { x: 50, y: 115, w: 36, h: 36 }, lifetime: 140, freezeFrames: 55 } },
+    special2: { startupFrames: 6, activeFrames: 16, damage: 85, hitLevel: 'LOW', hitbox: { x: 10, y: 0, w: 80, h: 40 }, dash: { speed: 1300 }, launch: { vx: 200, vy: 700 } },
+  },
+};
+
+const S3: Record<WorkerSpec['s3'], Partial<MoveData>> = {
+  rise: {},
+  spike: {
+    startupFrames: 18, activeFrames: 6, recoveryFrames: 22, invulnFrames: 0, rise: 0,
+    damage: 95, chipDamage: 12, blockstun: 16, knockback: 200, hitstop: 8,
+    hitLevel: 'MID', hitbox: { x: 120, y: 0, w: 80, h: 120 }, launch: { vx: 150, vy: 1500 },
+  },
+  plop: {
+    startupFrames: 6, activeFrames: 60, recoveryFrames: 14, damage: 115, chipDamage: 14,
+    hitstun: 0, blockstun: 18, knockback: 300, hitLevel: 'HIGH',
+    hitbox: { x: 0, y: -10, w: 85, h: 70 }, knockdown: true, launch: { vx: 200, vy: 700 },
+    rise: 1400, invulnFrames: 0, hitstop: 10,
+  },
+};
+
+const STD_M: WorkerSpec['m'] = [['D', 'F'], Btn.HP, ['B', 'F'], Btn.LK, ['F', 'D', 'DF'], Btn.HP];
+const SELFIE: FinisherDef = { motion: ['D', 'N', 'D', 'B'], button: Btn.LK, range: 220, name: 'Selfie', kind: 'selfie' };
+const CALL: FinisherDef = { motion: ['B', 'F', 'B'], button: Btn.HK, range: 120, name: 'Long Distance Call', kind: 'kick' };
+
+function worker(w: WorkerSpec): FighterDef {
+  const sp = w.speed ?? 0;
+  const merged: Partial<Record<MoveId, Partial<MoveData>>> = { ...ARCH[w.arch] };
+  merged.special3 = { ...S3[w.s3] };
+  for (const k of Object.keys(w.over ?? {}) as MoveId[]) merged[k] = { ...(merged[k] ?? {}), ...w.over![k] };
+  const m = (w.m ?? STD_M)!;
+  return {
+    id: w.id, name: w.name,
+    maxHealth: w.hp ?? (w.arch === 'grappler' ? 1080 : 1000),
+    walkFwd: 330 + sp * 30, walkBack: 270 + sp * 25,
+    jumpVy: 1750 + sp * 30, jumpVx: 430 + sp * 20,
+    pushbox: PUSH,
+    hurtbox: { stand: STAND, crouch: CROUCH, air: AIR },
+    moves: normals(merged),
+    specials: [
+      { move: 'special1', motion: m[0], button: m[1] as PressButton },
+      { move: 'special2', motion: m[2], button: m[3] as PressButton },
+      { move: 'special3', motion: m[4], button: m[5] as PressButton },
+    ],
+    finishers: [w.fin, SELFIE, CALL],
+  };
+}
+
+const DROP = (name: string, object: string, motion: MotionToken[] = ['F', 'N', 'F', 'D'], button: number = Btn.HP): FinisherDef =>
+  ({ motion, button: button as PressButton, range: 180, name, kind: 'drop', object });
+
+const WORKERS: WorkerSpec[] = [
+  { id: 'master', name: 'Майстер', arch: 'grappler', s3: 'rise', fin: DROP('Ящик з інструментом', 'toolbox') },
+  { id: 'solder', name: 'Паяльник', arch: 'zoner', speed: 1, s3: 'spike',
+    m: [['D', 'F'], Btn.LP, ['B', 'F'], Btn.LK, ['D', 'N', 'D'], Btn.HK],
+    fin: { motion: ['F', 'N', 'F', 'D'], button: Btn.HP as PressButton, range: 150, name: 'Коротке замикання', kind: 'zap' } },
+  { id: 'librarian', name: 'Бібліотекарка', arch: 'tricky', s3: 'spike',
+    m: [['D', 'F'], Btn.LP, ['D', 'B'], Btn.LK, ['D', 'N', 'D'], Btn.HK], fin: DROP('Шафа енциклопедій', 'bookcase') },
+  { id: 'welder', name: 'Зварник', arch: 'zoner', s3: 'rise',
+    fin: { motion: ['F', 'N', 'F', 'D'], button: Btn.HP as PressButton, range: 140, name: 'Шов назавжди', kind: 'burn' } },
+  { id: 'sergeant', name: 'Старшина', arch: 'rush', hp: 1050, s3: 'plop',
+    m: [['D', 'F'], Btn.HP, ['B', 'F'], Btn.HP, ['D', 'N', 'D'], Btn.LP], fin: DROP('Наряд поза чергою', 'crate') },
+  { id: 'sparky', name: 'Електрик', arch: 'zoner', speed: 1, s3: 'rise',
+    fin: { motion: ['D', 'F', 'D'], button: Btn.LK as PressButton, range: 160, name: 'Фаза-нуль', kind: 'zap' } },
+  { id: 'stacker', name: 'Комірник', arch: 'grappler', hp: 1120, speed: -1, s3: 'plop',
+    m: [['D', 'F'], Btn.HP, ['B', 'F'], Btn.HP, ['D', 'N', 'D'], Btn.LP], fin: DROP('Палета цукру', 'pallet') },
+  { id: 'inspector', name: 'ОТК', arch: 'tricky', speed: 1, s3: 'spike',
+    m: [['D', 'F'], Btn.LP, ['D', 'B'], Btn.LK, ['D', 'N', 'D'], Btn.HK], fin: DROP('Штамп «БРАК»', 'stamp', ['D', 'F', 'D'], Btn.LK) },
+  { id: 'cleaner', name: 'Прибиральниця', arch: 'tricky', s3: 'plop',
+    m: [['D', 'F'], Btn.HP, ['D', 'B'], Btn.LK, ['D', 'N', 'D'], Btn.LP], fin: DROP('Відро з ганчіркою', 'bucket', ['F', 'B', 'F'], Btn.HP) },
+  { id: 'drone', name: 'Дронщик', arch: 'zoner', speed: 1, s3: 'rise',
+    over: { special1: { startupFrames: 10, projectile: { speed: 1150, box: { x: 50, y: 150, w: 40, h: 26 }, lifetime: 110 } } },
+    fin: DROP('Скид з дрона', 'grenade', ['B', 'F', 'D'], Btn.HP) },
+  { id: 'cook', name: 'Кухарка', arch: 'grappler', s3: 'plop',
+    m: [['D', 'F'], Btn.HP, ['B', 'F'], Btn.HP, ['D', 'N', 'D'], Btn.LP], fin: DROP('Каструля борщу', 'pot') },
+  { id: 'guard', name: 'Вахтер', arch: 'rush', hp: 1040, speed: -1, s3: 'spike',
+    m: [['D', 'F'], Btn.HP, ['B', 'F'], Btn.LK, ['D', 'N', 'D'], Btn.HK], fin: DROP('Турнікет', 'turnstile') },
+];
+for (const w of WORKERS) FIGHTERS[w.id] = worker(w);
 
 export const FIGHTER_IDS = Object.keys(FIGHTERS);
 

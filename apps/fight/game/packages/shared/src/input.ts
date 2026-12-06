@@ -94,3 +94,29 @@ export function decodeInputPacket(buf: Uint8Array): { frame: number; bits: Input
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   return { frame: dv.getUint32(0, true), bits: dv.getUint16(4, true) };
 }
+
+/**
+ * How many leading tokens of `seq` the recent history already satisfies (0..seq.length).
+ * Drives the HUD "input fill" hint; uses the same collapsing rules as matchMotion.
+ */
+export function motionProgress(history: readonly number[], seq: readonly MotionToken[], window = INPUT_BUFFER_FRAMES): number {
+  if (seq.length === 0) return 0;
+  const collapsed: number[] = [];
+  const start = Math.max(0, history.length - window);
+  for (let i = start; i < history.length; i++) {
+    const d = history[i]!;
+    if (collapsed.length === 0 || collapsed[collapsed.length - 1] !== d) collapsed.push(d);
+  }
+  // try every start point, keep the best prefix that is still "alive" (ends at the latest direction)
+  let best = 0;
+  for (let s0 = 0; s0 < collapsed.length; s0++) {
+    let k = 0;
+    let lastIdx = -1;
+    for (let i = s0; i < collapsed.length && k < seq.length; i++) {
+      if (TOKEN_MATCH[seq[k]!](collapsed[i]!)) { k++; lastIdx = i; }
+    }
+    // a partial prefix only counts if nothing unrelated came after its last token
+    if (k > best && (k === seq.length || lastIdx >= collapsed.length - 2)) best = k;
+  }
+  return best;
+}
