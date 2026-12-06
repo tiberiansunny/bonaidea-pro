@@ -66,6 +66,19 @@ describe('bracket', () => {
 });
 
 describe('room', () => {
+  it('relays avatars on join and rejects invalid ones', () => {
+    const { room, conns, clock } = setup(1);
+    const good = 'data:image/webp;base64,AAAA';
+    const c = new FakeConn();
+    clock.t++;
+    room.join(c, { t: 'hello', pid: 'pA', name: 'A', char: 'pyro', avatar: good });
+    expect(conns[0]!.last('avatar')).toEqual({ t: 'avatar', id: 'pA', avatar: good });
+    const late = new FakeConn();
+    room.join(late, { t: 'hello', pid: 'pB', name: 'B', char: 'pyro', avatar: 'javascript:alert(1)' });
+    expect(late.text.some((m) => m.t === 'avatar' && m.id === 'pA')).toBe(true);
+    expect(c.text.some((m) => m.t === 'avatar' && m.id === 'pB' && m.avatar)).toBe(false);
+  });
+
   it('first joiner is host; 9th person is rejected', () => {
     const { room, conns, clock } = setup(8);
     expect(room.snapshot().members[0]!.host).toBe(true);

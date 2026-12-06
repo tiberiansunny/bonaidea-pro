@@ -362,6 +362,7 @@ var FIGHTER_IDS = Object.keys(FIGHTERS);
 // ../shared/src/protocol.ts
 var ROOM_CAPACITY = 8;
 var RECONNECT_WINDOW_MS = 15e3;
+var AVATAR_MAX_CHARS = 48e3;
 var ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 var BIN_INPUT = 1;
 function decodeInputs(data) {
@@ -388,6 +389,10 @@ function randomRoomCode(rand = Math.random) {
 function normalizeRoomCode(s) {
   const c = s.trim().toUpperCase();
   return /^[A-Z0-9]{4}$/.test(c) ? c : null;
+}
+function validAvatar(a) {
+  if (typeof a !== "string" || a.length > AVATAR_MAX_CHARS) return null;
+  return /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }
 
 // src/room.ts
@@ -446,7 +451,8 @@ var Room = class {
         conn,
         rtt: 80,
         leftAt: 0,
-        joinedAt: this.clock.now()
+        joinedAt: this.clock.now(),
+        avatar: validAvatar(msg.avatar)
       };
       this.members.set(pid, m);
     } else {
@@ -454,9 +460,14 @@ var Room = class {
       m.conn = conn;
       m.online = true;
       m.name = cleanName(msg.name) || m.name;
+      if (msg.avatar !== void 0) m.avatar = validAvatar(msg.avatar);
     }
     this.ensureHost();
     this.send(m, { t: "welcome", you: m.id, room: this.snapshot() });
+    for (const o of this.members.values()) if (o.avatar && o !== m) this.send(m, { t: "avatar", id: o.id, avatar: o.avatar });
+    if (m.avatar) {
+      for (const o of this.members.values()) if (o !== m) this.send(o, { t: "avatar", id: m.id, avatar: m.avatar });
+    }
     if (this.match && this.phase === "match") {
       this.send(m, this.match.start);
       const { log } = this.match;
@@ -518,6 +529,11 @@ var Room = class {
         m.name = cleanName(msg.name) || m.name;
         this.broadcastRoom();
         break;
+      case "avatar": {
+        m.avatar = msg.avatar === null ? null : validAvatar(msg.avatar);
+        for (const o of this.members.values()) if (o !== m) this.send(o, { t: "avatar", id: m.id, avatar: m.avatar });
+        break;
+      }
       case "mode":
         if (m.host && this.phase === "lobby" && (msg.mode === "tournament" || msg.mode === "koth")) {
           this.mode = msg.mode;

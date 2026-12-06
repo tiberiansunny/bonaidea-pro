@@ -5,6 +5,7 @@ export const ROOM_CAPACITY = 8;
 export const RECONNECT_WINDOW_MS = 15_000;
 export const INPUT_BATCH = 2; // frames per network message (30 msg/s per player)
 export const HASH_EVERY = 120;
+export const AVATAR_MAX_CHARS = 48_000; // data URL of a ~128 px stylised face (WebP/PNG)
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type RoomMode = 'tournament' | 'koth';
@@ -48,7 +49,8 @@ export interface MatchStartMsg {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; pid: string; name: string; char: string }
+  | { t: 'hello'; pid: string; name: string; char: string; avatar?: string }
+  | { t: 'avatar'; avatar: string | null }
   | { t: 'pick'; char: string }
   | { t: 'name'; name: string }
   | { t: 'mode'; mode: RoomMode }
@@ -66,6 +68,7 @@ export type ServerMsg =
   | MatchStartMsg
   | { t: 'matchEnd'; matchId: number; winner: string | null; forfeit: boolean }
   | { t: 'pong'; c: number }
+  | { t: 'avatar'; id: string; avatar: string | null }
   | { t: 'peer'; id: string; online: boolean }
   | { t: 'desync'; matchId: number; f: number }
   | { t: 'error'; code: 'full' | 'bad' | 'kicked'; msg: string };
@@ -112,4 +115,9 @@ export function randomRoomCode(rand: () => number = Math.random): string {
 export function normalizeRoomCode(s: string): string | null {
   const c = s.trim().toUpperCase();
   return /^[A-Z0-9]{4}$/.test(c) ? c : null;
+}
+
+export function validAvatar(a: unknown): string | null {
+  if (typeof a !== 'string' || a.length > AVATAR_MAX_CHARS) return null;
+  return /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }

@@ -11,6 +11,7 @@ import { closingGuard, entryParams, haptic, initTelegram, shareLinks, tg, tgUser
 import { hud } from './ui/hud';
 import { CHAR_UI, charIcon } from './chars';
 import type { Difficulty } from './ai';
+import { avatarDataUrl, loadImage, renderAvatar, type CropState } from './avatar';
 
 initTelegram();
 const entry = entryParams();
@@ -33,6 +34,8 @@ const prefs = {
   gfx: store.get<'hd' | 'retro'>('gfx', 'hd'),
   audio: store.get<'hq' | 'retro'>('audio', 'hq'),
   music: store.get('music', true),
+  avatar: store.get<string | null>('avatar', null),
+  faceInFight: store.get('faceInFight', true),
 };
 const savePrefs = () => Object.entries(prefs).forEach(([k, v]) => store.set(k, v));
 sfx.muted = !prefs.sound;
@@ -137,6 +140,7 @@ function mainMenu(): void {
       <button class="btn" id="online">ГРА З ДРУЗЯМИ</button>
       <button class="btn" id="train">ТРЕНУВАННЯ</button>
       <button class="btn" id="moves">ПРИЙОМИ Й КОМБО</button>
+      <button class="btn" id="ava">МІЙ АВАТАР</button>
       <button class="btn" id="opts">НАЛАШТУВАННЯ</button>
     </div>
     <div class="muted">${Controls.isTouch ? 'Ліворуч — джойстик, праворуч — удари. SP — спецприйом.' : 'Стрілки/WASD · U J I K — удари · L/Пробіл — блок · O — спец'}</div>
@@ -146,6 +150,7 @@ function mainMenu(): void {
   on('#train', () => charSelect('train'));
   on('#moves', () => movesList());
   on('#opts', () => options());
+  on('#ava', () => avatarEditor());
 }
 
 function charCards(selected: string): string {
@@ -185,6 +190,7 @@ function startVsAI(p: string, cpu: string, diff: Difficulty): void {
   vsSplash([p, cpu], [prefs.name || getFighter(p).name, getFighter(cpu).name]);
   playMatch(() => stage.start({ chars: [p, cpu] }, new LocalVsAI(controls, diff), {
     names: [prefs.name || getFighter(p).name, `CPU ${getFighter(cpu).name}`],
+    faces: [myFace(), null],
     onEnd: (s) => {
       track('match_ai_end', { win: s.winner === 0 ? 1 : 0, finisher: s.fatality ? 1 : 0 });
       afterLocal(() => startVsAI(p, cpu, diff), s.winner === 0);
@@ -204,7 +210,7 @@ function afterLocal(again: () => void, won: boolean): void {
 function startTraining(p: string, cpu: string): void {
   const src = new Training(controls);
   let boxes = true;
-  playMatch(() => stage.start({ chars: [p, cpu], skipIntro: true }, src, { names: ['ТИ', 'МАНЕКЕН'], showHitboxes: boxes }));
+  playMatch(() => stage.start({ chars: [p, cpu], skipIntro: true }, src, { names: ['ТИ', 'МАНЕКЕН'], showHitboxes: boxes, faces: [myFace(), null] }));
   const bar = document.createElement('div');
   bar.className = 'panel';
   bar.style.cssText = 'position:absolute;top:70px;left:50%;transform:translateX(-50%);padding:6px 8px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:96vw';
@@ -290,7 +296,7 @@ function myName(): string {
 function openRoom(code: string): void {
   link?.close();
   const pid = `${user ? `tg${user.id}` : uid()}`;
-  link = new RoomLink(code, () => ({ t: 'hello', pid, name: myName(), char: prefs.char }));
+  link = new RoomLink(code, () => ({ t: 'hello', pid, name: myName(), char: prefs.char, avatar: prefs.faceInFight ? prefs.avatar ?? undefined : undefined }));
   history.replaceState(null, '', `${location.pathname}?room=${code}`);
   track('room_join', { code });
   const l = link;
@@ -318,11 +324,20 @@ function onServer(l: RoomLink, m: ServerMsg): void {
       setTimeout(() => { inMatchView = false; currentMatchId = 0; stage.stop(); lobby(l); }, m.forfeit ? 2000 : 2600);
       break;
     case 'desync': console.warn('desync at frame', m.f); break;
+    case 'avatar':
+      if (m.avatar) roomFaces.set(m.id, m.avatar); else roomFaces.delete(m.id);
+      if (inMatchView && l.room?.current) {
+        const cur = l.room.current;
+        if (m.id === cur.p1) stage.setFace(0, m.avatar);
+        if (m.id === cur.p2) stage.setFace(1, m.avatar);
+      }
+      break;
     case 'error': h(`<div class="panel"><div class="status">${esc(m.msg)}</div><button class="btn" id="back">МЕНЮ</button></div>`); on('#back', leaveToMenu); break;
   }
 }
 
 let inMatchView = false;
+const roomFaces = new Map<string, string>();
 
 function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
   currentMatchId = m.matchId;
@@ -336,6 +351,7 @@ function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
   playMatch(() => {
     stage.start({ chars: m.chars, seed: m.seed }, session, {
       names: [nameOf(m.p1), nameOf(m.p2)],
+      faces: [faceOf(l, m.p1), faceOf(l, m.p2)],
       onEnd: (s) => {
         if (playing) l.send({ t: 'result', matchId: m.matchId, winner: s.winner ?? 'draw' });
       },
@@ -343,6 +359,68 @@ function startNetMatch(l: RoomLink, m: MatchStartMsg): void {
   });
   controls.showPad(playing);
   if (!playing) hud.banner('ГЛЯДАЧ', `${nameOf(m.p1)} vs ${nameOf(m.p2)}`, 2500);
+}
+
+function faceOf(l: RoomLink, id: string): string | null {
+  if (id === l.you) return myFace();
+  return roomFaces.get(id) ?? null;
+}
+
+function myFace(): string | null {
+  return prefs.faceInFight ? prefs.avatar : null;
+}
+
+function avatarEditor(): void {
+  let st: CropState | null = null;
+  const preview = document.createElement('canvas');
+  preview.width = preview.height = 220;
+  const draw = () => {
+    const g = preview.getContext('2d')!;
+    g.clearRect(0, 0, 220, 220);
+    if (st) g.drawImage(renderAvatar(st, 220), 0, 0);
+    else if (prefs.avatar) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, 220, 220); im.src = prefs.avatar; }
+    else { g.fillStyle = '#241f36'; g.beginPath(); g.arc(110, 110, 104, 0, Math.PI * 2); g.fill(); g.fillStyle = '#888'; g.font = '60px sans-serif'; g.textAlign = 'center'; g.fillText('🙂', 110, 132); }
+  };
+  h(`<div class="panel" style="max-width:min(94vw,520px)">
+    <div class="title" style="font-size:18px">МІЙ АВАТАР</div>
+    <div class="row2" style="align-items:center;gap:16px">
+      <div id="pv" style="touch-action:none;cursor:grab"></div>
+      <div class="menu" style="min-width:170px">
+        <label class="btn gold" style="display:block">ФОТО / СЕЛФІ<input id="file" type="file" accept="image/*" capture="user" hidden></label>
+        <label class="btn" style="display:block">З ГАЛЕРЕЇ<input id="file2" type="file" accept="image/*" hidden></label>
+        <label class="small" style="text-align:left">МАСШТАБ<input id="zoom" type="range" min="1" max="3" step="0.02" value="1.3" style="width:100%"></label>
+        <button class="btn small" id="comic">МУЛЬТ-ФІЛЬТР: УВІМК</button>
+        <button class="btn small" id="fight">ОБЛИЧЧЯ В БОЮ: ${prefs.faceInFight ? 'УВІМК' : 'ВИМК'}</button>
+      </div>
+    </div>
+    <div class="muted">Перетягни фото пальцем, щоб обличчя було в колі. Фото обробляється на телефоні; у кімнаті з друзями передається лише маленька мультяшна аватарка.</div>
+    <div class="row2"><button class="btn" id="del">ВИДАЛИТИ</button><button class="btn" id="back">НАЗАД</button><button class="btn gold" id="save">ЗБЕРЕГТИ</button></div>
+  </div>`);
+  screenEl.querySelector('#pv')!.appendChild(preview);
+  preview.style.cssText = 'width:200px;height:200px;border-radius:50%;background:#000';
+  draw();
+  const pick = async (input: HTMLInputElement) => {
+    const f = input.files?.[0];
+    if (!f) return;
+    st = { img: await loadImage(f), zoom: Number((screenEl.querySelector('#zoom') as HTMLInputElement).value), ox: 0, oy: -0.04, comic: st?.comic ?? true };
+    draw();
+  };
+  (screenEl.querySelector('#file') as HTMLInputElement).addEventListener('change', (e) => void pick(e.target as HTMLInputElement));
+  (screenEl.querySelector('#file2') as HTMLInputElement).addEventListener('change', (e) => void pick(e.target as HTMLInputElement));
+  screenEl.querySelector('#zoom')!.addEventListener('input', (e) => { if (st) { st.zoom = Number((e.target as HTMLInputElement).value); draw(); } });
+  // drag to pan
+  let drag: { x: number; y: number; ox: number; oy: number } | null = null;
+  preview.addEventListener('pointerdown', (e) => { if (!st) return; drag = { x: e.clientX, y: e.clientY, ox: st.ox, oy: st.oy }; preview.setPointerCapture(e.pointerId); });
+  preview.addEventListener('pointermove', (e) => { if (!st || !drag) return; st.ox = drag.ox + (e.clientX - drag.x) / 200; st.oy = drag.oy + (e.clientY - drag.y) / 200; draw(); });
+  preview.addEventListener('pointerup', () => { drag = null; });
+  on('#comic', (el) => { if (!st) return; st.comic = !st.comic; el.textContent = `МУЛЬТ-ФІЛЬТР: ${st.comic ? 'УВІМК' : 'ВИМК'}`; draw(); });
+  on('#fight', (el) => { prefs.faceInFight = !prefs.faceInFight; savePrefs(); el.textContent = `ОБЛИЧЧЯ В БОЮ: ${prefs.faceInFight ? 'УВІМК' : 'ВИМК'}`; });
+  on('#del', () => { prefs.avatar = null; st = null; savePrefs(); link?.send({ t: 'avatar', avatar: null }); draw(); });
+  on('#back', () => mainMenu());
+  on('#save', () => {
+    if (st) { prefs.avatar = avatarDataUrl(st); savePrefs(); track('avatar_set'); link?.send({ t: 'avatar', avatar: myFace() }); }
+    mainMenu();
+  });
 }
 
 function bracketHtml(r: RoomSnapshot): string {
@@ -393,7 +471,7 @@ function lobby(l: RoomLink): void {
       ${FIGHTER_IDS.map((id) => `<button class="btn small ${me?.char === id ? 'sel' : ''}" data-c="${id}">${charIcon(id)} ${getFighter(id).name.toUpperCase()}</button>`).join('')}
     </div>
     <div style="text-align:left;margin:8px 0;font-size:9px;line-height:2.1">${r.members.map((m) =>
-      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
+      `<div style="display:flex;justify-content:space-between;gap:8px;${m.online ? '' : 'opacity:.4'}"><span>${(m.id === l.you ? myFace() : roomFaces.get(m.id)) ? `<img src="${m.id === l.you ? myFace() : roomFaces.get(m.id)}" style="width:18px;height:18px;vertical-align:middle;margin-right:5px">` : ''}${m.host ? '★ ' : ''}${esc(m.name)}${m.id === l.you ? ' (ти)' : ''}</span><span>${charIcon(m.char)} ${m.wins ? `🏅${m.wins}` : ''}</span></div>`).join('')}
     </div>
     ${bracketHtml(r)}
     ${host && (r.phase === 'lobby' || r.phase === 'results') ? `

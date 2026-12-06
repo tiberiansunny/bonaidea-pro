@@ -20,6 +20,7 @@ export interface MatchHooks {
   onEnd?(s: MatchState): void;
   names?: [string, string];
   showHitboxes?: boolean;
+  faces?: [string | null, string | null]; // data URLs of players' stylised faces
 }
 
 /** One persistent Phaser scene: renders whatever match is running (demo, local, online, spectate). */
@@ -98,6 +99,7 @@ export class StageScene extends Phaser.Scene {
     for (const v of this.views) v.destroy();
     this.views = this.state.fighters.map((f, i) => new FighterView(this, f.charId, this.atlases[f.charId] ?? null, 10 + i, this.registry.get('gfx') !== 'retro'));
     hud.setNames(hooks.names ?? [getFighter(config.chars[0]).name, getFighter(config.chars[1]).name]);
+    hooks.faces?.forEach((url, i) => { if (url) this.setFace(i, url); });
   }
 
   private vignette(): void {
@@ -114,6 +116,18 @@ export class StageScene extends Phaser.Scene {
     this.focus = { x: Phaser.Math.Clamp(x, 200, VIEW_W - 200), y: Phaser.Math.Clamp(y, 150, VIEW_H - 120) };
     this.zoomTarget = Math.max(this.zoomTarget, z);
     this.zoomHold = Math.max(this.zoomHold, frames);
+  }
+
+  /** Load a face texture (data URL) and attach it to fighter i; safe to call any time, async. */
+  setFace(i: number, url: string | null): void {
+    const v = this.views[i];
+    if (!v) return;
+    if (!url) { v.faceKey = null; return; }
+    let h = 0;
+    for (let k = 0; k < url.length; k += 97) h = (h * 31 + url.charCodeAt(k)) | 0;
+    const key = `face_${(h >>> 0).toString(36)}_${url.length}`;
+    v.faceKey = key;
+    if (!this.textures.exists(key)) this.textures.addBase64(key, url);
   }
 
   fxBlood(on: boolean): void { if (this.fx) this.fx.blood = on; }

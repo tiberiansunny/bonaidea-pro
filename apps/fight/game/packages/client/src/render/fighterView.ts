@@ -41,6 +41,8 @@ export class FighterView {
   private parts: Partial<Record<PartKey, Phaser.GameObjects.Image>> = {};
   private fg: Phaser.GameObjects.Graphics;
   private rig: CutRig | null = null;
+  private face: Phaser.GameObjects.Image | null = null;
+  faceKey: string | null = null;
 
   constructor(private scene: Phaser.Scene, private charId: string, private atlas: AtlasInfo | null, depth: number, hd = true) {
     this.look = LOOKS[charId] ?? LOOKS.pyro!;
@@ -76,6 +78,7 @@ export class FighterView {
 
   setDepth(d: number): void {
     this.g.setDepth(d);
+    this.face?.setDepth(d + 0.25);
     PART_ORDER.forEach((k, i) => this.parts[k]?.setDepth(d + 0.1 + i * 0.01));
     this.fg.setDepth(d + 0.6);
   }
@@ -86,7 +89,7 @@ export class FighterView {
 
   draw(f: FighterState, toScreen: (x: number, y: number) => V, scale: number, tick: number): void {
     const ex = this.extra;
-    if (ex.hidden) { this.g.clear(); this.fg.clear(); this.sprite?.setVisible(false); for (const im of Object.values(this.parts)) im.setVisible(false); return; }
+    if (ex.hidden) { this.g.clear(); this.fg.clear(); this.face?.setVisible(false); this.sprite?.setVisible(false); for (const im of Object.values(this.parts)) im.setVisible(false); return; }
     let pose = poseFor(f);
     // crossfade between states so limbs never snap (attacks stay snappy)
     const key = `${f.state}:${f.moveId ?? ''}`;
@@ -418,6 +421,7 @@ export class FighterView {
 
     }
     // ── status FX ──
+    this.placeFace(pt(headC.x, headC.y), pt(neck.x, neck.y), s, dir, flashing, frozen, char);
     const gS = useCut ? this.fg : g;
     if (f.state === 'DIZZY') {
       const H = pt(headC.x, headC.y);
@@ -433,6 +437,25 @@ export class FighterView {
         gS.fillStyle(0xe8fbff, 0.75).fillTriangle(w.x - 6 * s, w.y + 4 * s, w.x + 2 * s, w.y - 10 * s, w.x + 7 * s, w.y + 5 * s);
       }
     }
+  }
+
+  /** Player's own stylised face replaces the character's head (render only). */
+  private placeFace(H: V, N: V, s: number, dir: number, flashing: boolean, frozen: boolean, char: number): void {
+    const key = this.faceKey;
+    const ready = !!key && this.scene.textures.exists(key);
+    if (!ready) { this.face?.setVisible(false); this.parts.head?.setAlpha(1); return; }
+    if (!this.face || this.face.texture.key !== key) {
+      this.face?.destroy();
+      this.face = this.scene.add.image(0, 0, key!).setDepth((this.g.depth ?? 10) + 0.25);
+    }
+    const im = this.face;
+    // the drawn head is hidden; the face sits on the same spot, tilting with the neck
+    this.parts.head?.setVisible(false);
+    const diam = (this.look.style === 'granny' ? 34 : 36) * s;
+    const ang = Math.atan2(H.y - N.y, H.x - N.x) + Math.PI / 2;
+    im.setVisible(true).setPosition(H.x, H.y - 2 * s).setRotation(ang).setFlipX(dir < 0).setScale(diam / im.width);
+    if (flashing) im.setTintFill(0xffffff);
+    else im.setTint(frozen ? 0xa8e4ff : char > 0 ? mix(0xffffff, 0x2a2020, char) : 0xffffff);
   }
 
   private placeCut(
@@ -604,6 +627,7 @@ export class FighterView {
   destroy(): void {
     this.g.destroy();
     this.fg.destroy();
+    this.face?.destroy();
     for (const im of Object.values(this.parts)) im.destroy();
     this.sprite?.destroy();
   }

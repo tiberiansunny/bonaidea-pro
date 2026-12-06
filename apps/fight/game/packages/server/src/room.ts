@@ -1,5 +1,5 @@
 import {
-  decodeInputs, delayForRtt, FIGHTER_IDS, RECONNECT_WINDOW_MS, ROOM_CAPACITY,
+  decodeInputs, delayForRtt, FIGHTER_IDS, RECONNECT_WINDOW_MS, ROOM_CAPACITY, validAvatar,
   type BracketMatch, type ClientMsg, type MatchStartMsg, type MemberInfo, type RoomMode,
   type RoomPhase, type RoomSnapshot, type ServerMsg, type Slot,
 } from '@ak/shared';
@@ -13,6 +13,7 @@ export interface Conn {
 
 interface Member extends MemberInfo {
   conn: Conn | null;
+  avatar: string | null;
   rtt: number;
   leftAt: number;
   joinedAt: number;
@@ -89,7 +90,7 @@ export class Room {
       }
       m = {
         id: pid, name: cleanName(msg.name), char: validChar(msg.char), host: false, online: true, wins: 0,
-        conn, rtt: 80, leftAt: 0, joinedAt: this.clock.now(),
+        conn, rtt: 80, leftAt: 0, joinedAt: this.clock.now(), avatar: validAvatar(msg.avatar),
       };
       this.members.set(pid, m);
     } else {
@@ -97,9 +98,13 @@ export class Room {
       m.conn = conn;
       m.online = true;
       m.name = cleanName(msg.name) || m.name;
+      if (msg.avatar !== undefined) m.avatar = validAvatar(msg.avatar);
     }
     this.ensureHost();
     this.send(m, { t: 'welcome', you: m.id, room: this.snapshot() });
+    // faces are sent separately (not in every room snapshot) to keep updates small
+    for (const o of this.members.values()) if (o.avatar && o !== m) this.send(m, { t: 'avatar', id: o.id, avatar: o.avatar });
+    if (m.avatar) for (const o of this.members.values()) if (o !== m) this.send(o, { t: 'avatar', id: m.id, avatar: m.avatar });
     // late joiner / reconnect during a match: replay the full input log
     if (this.match && this.phase === 'match') {
       this.send(m, this.match.start);
@@ -147,6 +152,11 @@ export class Room {
       case 'rtt': m.rtt = Math.max(1, Math.min(1000, Number(msg.ms) || 80)); break;
       case 'pick': m.char = validChar(msg.char); this.broadcastRoom(); break;
       case 'name': m.name = cleanName(msg.name) || m.name; this.broadcastRoom(); break;
+      case 'avatar': {
+        m.avatar = msg.avatar === null ? null : validAvatar(msg.avatar);
+        for (const o of this.members.values()) if (o !== m) this.send(o, { t: 'avatar', id: m.id, avatar: m.avatar });
+        break;
+      }
       case 'mode':
         if (m.host && this.phase === 'lobby' && (msg.mode === 'tournament' || msg.mode === 'koth')) { this.mode = msg.mode; this.broadcastRoom(); }
         break;
