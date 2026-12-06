@@ -318,7 +318,22 @@ export class StageScene extends Phaser.Scene {
     // draw back-to-front: the attacker on top
     const order = a.state === 'ATTACK' || a.state === 'SPECIAL' ? [1, 0] : [0, 1];
     order.forEach((i) => { const v = this.views[i]!; if (v.justLanded) { const P = this.toScreen(s.fighters[i]!.x / FP, 0); this.fx.dust(P.x, P.y); } });
-    order.forEach((i, d) => { this.views[i]!.setDepth(10 + d); this.views[i]!.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick); });
+    order.forEach((i, d) => {
+      const v = this.views[i]!;
+      v.introT = s.phase === 'INTRO' && !this.demo ? s.phaseFrame : -1;
+      v.setDepth(10 + d);
+      v.draw(this.renderState(s, i), this.toScreen, SCALE, this.tick);
+      if (v.bodyImpact > 0) {
+        const f = s.fighters[i]!;
+        const P = this.toScreen(f.x / FP, 0);
+        const k = v.bodyImpact;
+        this.fx.dust(P.x - f.facing * 30, P.y); this.fx.dust(P.x - f.facing * 60, P.y);
+        if (k >= 1) this.fx.dust(P.x - f.facing * 90, P.y);
+        this.shake = Math.max(this.shake, 6 * k);
+        if (!this.demo && !this.catchingUp) sfx.play('heavy');
+        v.bodyImpact = 0;
+      }
+    });
 
     // projectiles
     const g = this.projG;
@@ -400,17 +415,18 @@ export class StageScene extends Phaser.Scene {
     const once = (k: number, fn: () => void) => { if (this.finFx < k && t >= k) { this.finFx = k; fn(); } };
     switch (fin.kind) {
       case 'burn':
-        v.extra = { charred: Math.min(1, t / 50), hidden: t >= 85 };
-        if (t < 85 && this.tick % 2 === 0) for (let i = 0; i < 3; i++) this.fx.fire(P.x + (Math.random() - 0.5) * 50, P.y - Math.random() * 30 - 5, 2);
-        once(85, () => { this.fx.ash(P.x, P.y, 50); this.shake = 6; });
-        if (t >= 85) this.drawAshPile(P.x, P.y, t);
+        v.extra = t < 48 ? { charred: Math.min(1, t / 50), mode: 'writhe', t } : { charred: 1, hidden: t >= 92, mode: 'crumple', t: t - 48 };
+        if (t < 92 && this.tick % 2 === 0) for (let i = 0; i < 3; i++) this.fx.fire(P.x + (Math.random() - 0.5) * 50, P.y - Math.random() * 30 - 5, 2);
+        once(92, () => { this.fx.ash(P.x, P.y, 50); this.shake = 6; });
+        if (t >= 92) this.drawAshPile(P.x, P.y, t);
         break;
       case 'shatter':
-        v.extra = { iced: true, hidden: t >= 55 };
+        v.extra = { iced: true, hidden: t >= 55, mode: 'frozen', t };
         once(55, () => { this.fx.iceCubes(P.x, P.y); this.shake = 12; this.flashA = 0.4; if (!this.demo) sfx.play('shatter'); });
         if (t >= 55) this.drawPuddle(P.x, P.y, t);
         break;
       case 'selfie': {
+        v.extra = t < 72 ? { mode: 'dizzy', t } : { mode: 'crumple', t: Math.min(t - 72, 200) };
         const W = this.toScreen(winner.x / FP, 150);
         this.projG.fillStyle(0x111111, 1).fillRoundedRect(W.x + winner.facing * 18 - 7, W.y - 36, 14, 24, 3);
         this.projG.fillStyle(0x6fd3ff, 0.9).fillRect(W.x + winner.facing * 18 - 5, W.y - 33, 10, 17);
@@ -425,7 +441,7 @@ export class StageScene extends Phaser.Scene {
         const g = this.projG;
         g.setBlendMode(Phaser.BlendModes.NORMAL);
         const squash = t >= 40;
-        if (squash) v.extra = { hidden: true };
+        v.extra = squash ? { hidden: true } : { mode: 'lookup', t };
         const sw = 230, sh = squash ? 46 : 70;
         const sy = squash ? P.y - sh + 4 : y;
         g.fillStyle(0x1a0f0a, 1).fillRoundedRect(P.x - sw / 2 - 3, sy - 3, sw + 6, sh + 6, 30);
@@ -454,7 +470,7 @@ export class StageScene extends Phaser.Scene {
               x = nx; y = ny;
             }
           }
-          v.extra = { charred: Math.min(1, t / 60), dx: (Math.random() - 0.5) * 6 };
+          v.extra = { charred: Math.min(1, t / 60), dx: (Math.random() - 0.5) * 6, mode: 'convulse', t };
           if (this.tick % 6 < 3) this.flashA = Math.max(this.flashA, 0.15);
           if (this.tick % 3 === 0) this.fx.spark(V2.x + (Math.random() - 0.5) * 40, V2.y + (Math.random() - 0.5) * 80, false);
         }
@@ -469,7 +485,7 @@ export class StageScene extends Phaser.Scene {
         g.setBlendMode(Phaser.BlendModes.NORMAL);
         const landed = t >= 36;
         const yTop = -160 + (P.y + 160) * fall * fall; // object bottom y
-        if (landed) v.extra = { hidden: true };
+        v.extra = landed ? { hidden: true } : { mode: 'lookup', t };
         this.drawDropObject(obj, P.x, landed ? P.y : yTop, landed);
         if (landed) g.fillStyle(0x2a1a14, 1).fillRoundedRect(P.x + 70, P.y - 11, 26, 10, 4).fillRoundedRect(P.x + 74, P.y - 22, 22, 9, 4);
         once(36, () => {
@@ -483,7 +499,7 @@ export class StageScene extends Phaser.Scene {
       case 'kick': {
         const k = Math.max(0, t - 10);
         const dir = winner.facing;
-        if (k > 0) v.extra = { dx: dir * k * 22, dy: -(k * 16 - k * k * 0.12) , rot: dir * k * 25 };
+        v.extra = k > 0 ? { dx: dir * k * 22, dy: -(k * 16 - k * k * 0.12), rot: dir * k * 25, mode: 'flail', t: k } : { mode: 'dizzy', t };
         once(11, () => { this.shake = 14; this.flashA = 0.3; });
         if (k > 55) {
           // twinkle where he left the screen

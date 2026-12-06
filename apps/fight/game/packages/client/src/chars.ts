@@ -49,3 +49,7 @@ export function traits(id: string): Traits {
   };
   return (cache[id] = t);
 }
+
+/** Which way the painted portrait looks (R = toward screen right). Used to mirror portraits so opponents face each other. */
+const LEFT_FACING = new Set(['pyro', 'welder', 'sergeant', 'stacker', 'cleaner', 'drone', 'guard']);
+export const portraitFacing = (id: string): 'L' | 'R' => (LEFT_FACING.has(id) ? 'L' : 'R');

@@ -50,6 +50,7 @@ Hash check every 120 frames → `desync` event. Disconnect → 15 s reconnect wi
 ## Poses
 Joint angles: 0 = limb pointing down, + = toward facing. `sanitize()` enforces anatomical limits (knees bend back only, elbows forward only).
 Floor clamp in fighterView keeps every drawn point above the ground. Check visually after changing poses (qa contact sheet).
+Render-only body life: render/idle.ts (idle fidget after 150 idle frames + intro warm-ups, props in idleProps.ts), render/ragdoll.ts (air tumble, floor impact with bounce, crumple, throw carry arc, finisher victim modes via view.extra.mode). Cut-rig shin fraction = ankle position (keep 0.84–0.89 so soles touch the floor).
 
 ## Deploy
 `./release.sh` inside apps/fight/game, commit apps/fight, push → Workers Builds (`bona-fight`, root /apps/fight). BOT_TOKEN only in the dashboard.

@@ -1,7 +1,10 @@
 import { traits } from '../chars';
+import { applyIdle, idleAct, type IdleAct } from './idle';
+import { drawIdleProp } from './idleProps';
 import Phaser from 'phaser';
 import { FP, type FighterState } from '@ak/shared';
-import { blend, poseFor, type Pose } from './pose';
+import { blend, poseFor, sanitize, type Pose } from './pose';
+import { airTumble, convulse, crumple, CRUMPLE_HIT, flail, impact, thrownCarry, writhe } from './ragdoll';
 
 /** Original character looks (not based on any existing franchise). */
 export interface Look {
@@ -36,21 +39,21 @@ const xy = (v: V): [number, number] => [v.x, v.y];
 /** Cutout rig (AI-painted parts on the procedural skeleton). Fractions are of each part's height. */
 interface CutRig { torso: { neck: number; hip: number }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
 export const CUT_RIGS: Record<string, CutRig> = {
-  pyro: { torso: { neck: 0.04, hip: 0.8 }, head: { nx: 0.6, ny: 0.94, h: 50 }, farm: 0.58, shin: 0.8 },
-  frost: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.55, ny: 0.74, h: 50 }, farm: 0.6, shin: 0.72 },
-  granny: { torso: { neck: 0.03, hip: 0.47 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.8 },
-  master: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.7 },
-  solder: { torso: { neck: 0.03, hip: 0.65 }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.78 },
-  librarian: { torso: { neck: 0.03, hip: 0.5 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.8 },
-  welder: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.72 },
-  sergeant: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.55 },
-  sparky: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.72 },
-  stacker: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.62 },
-  inspector: { torso: { neck: 0.03, hip: 0.55 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.85 },
-  cleaner: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.72 },
-  drone: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.65 },
-  cook: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.75 },
-  guard: { torso: { neck: 0.03, hip: 0.92 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.75 },
+  pyro: { torso: { neck: 0.04, hip: 0.8 }, head: { nx: 0.6, ny: 0.94, h: 50 }, farm: 0.58, shin: 0.89 },
+  frost: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.55, ny: 0.74, h: 50 }, farm: 0.6, shin: 0.87 },
+  granny: { torso: { neck: 0.03, hip: 0.47 }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.84 },
+  master: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.84 },
+  solder: { torso: { neck: 0.03, hip: 0.65 }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.84 },
+  librarian: { torso: { neck: 0.03, hip: 0.5 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.84 },
+  welder: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.84 },
+  sergeant: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.84 },
+  sparky: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.84 },
+  stacker: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.84 },
+  inspector: { torso: { neck: 0.03, hip: 0.55 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.88 },
+  cleaner: { torso: { neck: 0.03, hip: 0.42 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.88 },
+  drone: { torso: { neck: 0.03, hip: 0.9 }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.84 },
+  cook: { torso: { neck: 0.03, hip: 0.85 }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
+  guard: { torso: { neck: 0.03, hip: 0.92 }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.84 },
 };
 const PART_ORDER = ['bthigh', 'bshin', 'buarm', 'bfarm', 'fthigh', 'fshin', 'torso', 'head', 'fuarm', 'ffarm'] as const;
 type PartKey = (typeof PART_ORDER)[number];
@@ -90,6 +93,55 @@ export class FighterView {
 
   hitFlash(): void { this.flash = 4; this.recoil = 1; }
 
+  /** Round-intro frame (or -1), set by the stage each render; drives the warm-up. */
+  introT = -1;
+  private act: IdleAct | null = null;
+  // soft-ragdoll state (render only)
+  private airT = 0;
+  private groundT = -1;
+  private downT = 0;
+  private crumpling = false;
+  private carry: { from: number; k: number } | null = null;
+  private lastFeetX = NaN;
+  private lastMode = '';
+  private modeHit = false;
+  /** >0 for one frame when a body slams into the floor (stage spawns dust / shake). */
+  bodyImpact = 0;
+
+  /** Body physics for knockdowns, KOs, throws and finisher victims. */
+  private physicsPose(f: FighterState, pose: Pose): Pose {
+    const ex = this.extra;
+    if (ex.mode) {
+      if (ex.mode !== this.lastMode) { this.lastMode = ex.mode; this.modeHit = false; }
+      const t = ex.t ?? 0;
+      switch (ex.mode) {
+        case 'dizzy': return poseFor({ ...f, state: 'DIZZY', stateFrame: t });
+        case 'lookup': { const d = poseFor({ ...f, state: 'DIZZY', stateFrame: t }); return { ...d, head: -28, lean: -8, fa: [70, 60], ba: [60, 70] }; }
+        case 'frozen': return poseFor({ ...f, state: 'HITSTUN', frozen: true, stateFrame: 0 });
+        case 'writhe': return writhe(t);
+        case 'convulse': return convulse(t);
+        case 'flail': return flail(t);
+        case 'crumple': {
+          if (t >= CRUMPLE_HIT && t < CRUMPLE_HIT + 20 && !this.modeHit) { this.modeHit = true; this.bodyImpact = 1; }
+          return crumple(t);
+        }
+      }
+    }
+    this.lastMode = '';
+    const st = f.state;
+    if (st !== 'KNOCKDOWN' && st !== 'KO') { this.airT = 0; this.groundT = -1; this.downT = 0; this.crumpling = false; return pose; }
+    const air = f.y > 0;
+    if (this.downT === 0 && !air) this.crumpling = true; // knocked out on the spot: buckle and tip over
+    this.downT++;
+    if (this.crumpling && !air) {
+      if (this.downT === CRUMPLE_HIT + 1) this.bodyImpact = 1;
+      return crumple(this.downT - 1);
+    }
+    if (air) { this.crumpling = false; this.airT++; this.groundT = -1; return airTumble(this.airT, f.vy); }
+    if (this.groundT < 0) { this.groundT = 0; this.bodyImpact = this.airT > 6 ? 1 : 0.6; }
+    return impact(this.groundT++);
+  }
+
   // ── secondary animation state (render-only) ──
   private lastPose: Pose | null = null;
   private fromPose: Pose | null = null;
@@ -111,12 +163,14 @@ export class FighterView {
 
   /** worldToScreen: converts world px (x, feet y up) to screen coords. */
   /** Optional render-only overrides (finisher animations); never touches the simulation. */
-  extra: { dx?: number; dy?: number; rot?: number; hidden?: boolean; charred?: number; iced?: boolean } = {};
+  extra: { dx?: number; dy?: number; rot?: number; hidden?: boolean; charred?: number; iced?: boolean; mode?: 'dizzy' | 'lookup' | 'frozen' | 'writhe' | 'convulse' | 'flail' | 'crumple'; t?: number } = {};
 
   draw(f: FighterState, toScreen: (x: number, y: number) => V, scale: number, tick: number): void {
     const ex = this.extra;
     if (ex.hidden) { this.g.clear(); this.fg.clear(); this.face?.setVisible(false); this.sprite?.setVisible(false); for (const im of Object.values(this.parts)) im.setVisible(false); return; }
-    let pose = poseFor(f);
+    let pose = sanitize(this.physicsPose(f, poseFor(f)));
+    this.act = f.state === 'IDLE' && !ex.hidden && ex.rot === undefined ? idleAct(this.charId, f.stateFrame, this.introT) : null;
+    if (this.act) pose = sanitize(applyIdle(pose, this.act));
     // crossfade between states so limbs never snap (attacks stay snappy)
     const key = `${f.state}:${f.moveId ?? ''}`;
     if (key !== this.poseKey) {
@@ -155,6 +209,19 @@ export class FighterView {
     if (ex.rot !== undefined) pose.body = ex.rot;
     const feet0 = toScreen(f.x / FP, f.y / FP);
     const feet = { x: feet0.x + (ex.dx ?? 0), y: feet0.y + (ex.dy ?? 0) };
+    if (f.state === 'KNOCKDOWN' && f.stateFrame <= 1 && !this.carry && Number.isFinite(this.lastFeetX) && Math.abs(feet.x - this.lastFeetX) > 40 * scale) {
+      this.carry = { from: this.lastFeetX, k: 0 };
+    }
+    if (this.carry) {
+      const c = this.carry;
+      c.k = Math.min(1, c.k + 1 / 13);
+      const e = c.k < 0.5 ? 2 * c.k * c.k : 1 - Math.pow(-2 * c.k + 2, 2) / 2;
+      feet.x = c.from + (feet.x - c.from) * e;
+      feet.y -= Math.sin(Math.PI * c.k) * 70 * scale;
+      pose = blend(thrownCarry(c.k), pose, Math.max(0, (c.k - 0.75) / 0.25));
+      if (c.k >= 1) this.carry = null;
+    }
+    this.lastFeetX = feet0.x;
     if (this.sprite && this.atlas) {
       this.g.clear();
       this.drawSprite(f, feet, scale);
@@ -198,7 +265,7 @@ export class FighterView {
     const pivotY = p.hip;
     const lying = Math.abs(p.body) > 1;
     const restY = lying ? lerpN(p.hip, 9, Math.min(1, Math.abs(p.body) / 90)) : p.hip;
-    let lift = 0;
+    let lift = (p.lift ?? 0) * s;
     const spin = rad(p.spin ?? 0);
     const cS = Math.cos(spin), sS = Math.sin(spin), spinC = p.hip + 22; // rotate around the body's centre of mass
     const rawPt = (x: number, y: number): V => {
@@ -445,6 +512,9 @@ export class FighterView {
       g.lineStyle(3 * s, tint(L.accent), 0.9).lineBetween(hemA.x, hemA.y, hemB.x, hemB.y);
     }
 
+    }
+    if (this.act && this.act.prop !== 'none' && this.act.w > 0.05) {
+      drawIdleProp(useCut ? this.fg : g, this.act, { faw, baw, fae, bae, headC, neck, fla }, pt, s, dir, tick, this.look.dark);
     }
     // ── status FX ──
     this.placeFace(pt(headC.x, headC.y), pt(neck.x, neck.y), s, dir, flashing, frozen, char);

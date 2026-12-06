@@ -100,7 +100,8 @@ html.retro .mv { border-radius: 0; }
 
 .vs { position: absolute; inset: 0; z-index: 30; display: flex; pointer-events: none; opacity: 0; transition: opacity .35s; background: rgba(5,3,10,.6); }
 .vs.on { opacity: 1; }
-.vs-side { flex: 1; background: center 20%/cover no-repeat; position: relative; transition: transform .45s cubic-bezier(.2,.9,.3,1.2); }
+.vs-img { position: absolute; inset: 0; background: center 20%/cover no-repeat; }
+.vs-side { flex: 1; overflow: hidden; position: relative; transition: transform .45s cubic-bezier(.2,.9,.3,1.2); }
 .vs-side.l { transform: translateX(-40%); clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%); }
 .vs-side.r { transform: translateX(40%); clip-path: polygon(12% 0, 100% 0, 100% 100%, 0 100%); }
 .vs.on .vs-side { transform: none; }

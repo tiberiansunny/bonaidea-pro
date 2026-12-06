@@ -10,7 +10,7 @@ import { StageScene, VIEW_H, VIEW_W } from './stage';
 import { closingGuard, cloudLoad, cloudSave, entryParams, haptic, initTelegram, shareLinks, tg, tgUser } from './tg';
 import { hud, specialNames } from './ui/hud';
 import { bracketScreen } from './ui/bracket';
-import { CHAR_UI, charIcon } from './chars';
+import { CHAR_UI, charIcon, portraitFacing } from './chars';
 import type { Difficulty } from './ai';
 import { avatarDataUrl, loadImage, renderAvatar, type CropState } from './avatar';
 
@@ -127,9 +127,14 @@ let demoChars = '';
 function vsSplash(chars: [string, string], names: [string, string]): void {
   const el = document.createElement('div');
   el.className = 'vs';
-  el.innerHTML = `<div class="vs-side l" style="background-image:url(./assets/portraits/${chars[0]}.webp)"><b>${esc(names[0])}</b></div>
+  const img = (id: string, side: 'l' | 'r') => {
+    // left fighter must look right, right fighter must look left
+    const flip = (portraitFacing(id) === 'R') !== (side === 'l');
+    return `<div class="vs-img" style="background-image:url(./assets/portraits/${id}.webp);${flip ? 'transform:scaleX(-1)' : ''}"></div>`;
+  };
+  el.innerHTML = `<div class="vs-side l">${img(chars[0], 'l')}<b>${esc(names[0])}</b></div>
     <div class="vs-mid">VS</div>
-    <div class="vs-side r" style="background-image:url(./assets/portraits/${chars[1]}.webp)"><b>${esc(names[1])}</b></div>`;
+    <div class="vs-side r">${img(chars[1], 'r')}<b>${esc(names[1])}</b></div>`;
   document.getElementById('app')!.appendChild(el);
   requestAnimationFrame(() => el.classList.add('on'));
   setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 400); }, 1700);

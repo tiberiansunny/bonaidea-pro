@@ -16,6 +16,7 @@ export interface Pose {
   body: number; // whole-figure rotation (knockdown)
   glow?: number; // 0..1 special charge
   spin?: number; // airborne somersault around the pelvis (deg, + = forward)
+  lift?: number; // render-only vertical offset (px), e.g. impact bounce
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -34,7 +35,7 @@ export function blend(a: Pose, b: Pose, t: number): Pose {
     body: lerp(a.body, b.body, t), glow: lerp(a.glow ?? 0, b.glow ?? 0, t), spin: lerp(a.spin ?? 0, b.spin ?? 0, t),
   };
 }
-const P = (o: Partial<Pose>): Pose => ({ ...BASE, ...o });
+export const P = (o: Partial<Pose>): Pose => ({ ...BASE, ...o });
 
 const POSES = {
   crouch: P({ hip: 46, lean: 14, fl: [75, -105], bl: [20, -95], fa: [70, 85], ba: [50, 95] }),
