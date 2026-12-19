@@ -39,25 +39,25 @@ interface V { x: number; y: number }
 const xy = (v: V): [number, number] => [v.x, v.y];
 
 /** Cutout rig (AI-painted parts on the procedural skeleton). Fractions are of each part's height. */
-interface CutRig { torso: { neck: number; hip: number; nx?: number; bs?: [number, number]; fs?: [number, number] }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
+interface CutRig { torso: { neck: number; hip: number; nx?: number; nk?: number; bs?: [number, number]; fs?: [number, number] }; head: { nx: number; ny: number; h: number; fy?: number }; farm: number; shin: number }
 export const CUT_RIGS: Record<string, CutRig> = {
-  pyro: { torso: { neck: 0.03, hip: 0.62, nx: 0.44, bs: [0.17, 0.2], fs: [0.74, 0.17] }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.62, shin: 0.89 },
-  frost: { torso: { neck: 0.03, hip: 0.85, nx: 0.62, bs: [0.47, 0.2], fs: [0.86, 0.18] }, head: { nx: 0.5, ny: 0.93, h: 50 }, farm: 0.62, shin: 0.85 },
-  granny: { torso: { neck: 0.03, hip: 0.47, nx: 0.52, bs: [0.23, 0.15], fs: [0.79, 0.15] }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.84 },
-  master: { torso: { neck: 0.03, hip: 0.85, nx: 0.444, bs: [0.25, 0.27], fs: [0.72, 0.27] }, head: { nx: 0.62, ny: 0.95, h: 50 }, farm: 0.55, shin: 0.84 },
-  solder: { torso: { neck: 0.03, hip: 0.65, nx: 0.441, bs: [0.25, 0.25], fs: [0.76, 0.24] }, head: { nx: 0.55, ny: 0.95, h: 50 }, farm: 0.75, shin: 0.84 },
-  librarian: { torso: { neck: 0.03, hip: 0.5, nx: 0.478, bs: [0.25, 0.17], fs: [0.76, 0.18] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.84 },
-  welder: { torso: { neck: 0.03, hip: 0.85, nx: 0.452, bs: [0.15, 0.23], fs: [0.74, 0.2] }, head: { nx: 0.6, ny: 0.92, h: 50 }, farm: 0.78, shin: 0.84 },
-  sergeant: { torso: { neck: 0.03, hip: 0.85, nx: 0.465, bs: [0.13, 0.28], fs: [0.79, 0.27] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.7, shin: 0.84 },
-  sparky: { torso: { neck: 0.03, hip: 0.9, nx: 0.458, bs: [0.13, 0.3], fs: [0.82, 0.3] }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.55, shin: 0.84 },
-  stacker: { torso: { neck: 0.03, hip: 0.9, nx: 0.404, bs: [0.21, 0.32], fs: [0.78, 0.32] }, head: { nx: 0.55, ny: 0.9, h: 50 }, farm: 0.65, shin: 0.84 },
-  inspector: { torso: { neck: 0.03, hip: 0.55, nx: 0.441, bs: [0.28, 0.2], fs: [0.76, 0.2] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.72, shin: 0.88 },
-  cleaner: { torso: { neck: 0.03, hip: 0.42, nx: 0.459, bs: [0.38, 0.15], fs: [0.7, 0.15] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.88 },
-  drone: { torso: { neck: 0.03, hip: 0.9, nx: 0.475, bs: [0.22, 0.2], fs: [0.78, 0.2] }, head: { nx: 0.55, ny: 0.92, h: 50 }, farm: 0.7, shin: 0.84 },
-  cook: { torso: { neck: 0.03, hip: 0.85, nx: 0.47, bs: [0.13, 0.23], fs: [0.8, 0.3] }, head: { nx: 0.62, ny: 0.95, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
-  guard: { torso: { neck: 0.03, hip: 0.92, nx: 0.435, bs: [0.23, 0.2], fs: [0.73, 0.2] }, head: { nx: 0.6, ny: 0.9, h: 50 }, farm: 0.75, shin: 0.84 },
+  pyro: { torso: { neck: 0.03, hip: 0.62, nx: 0.44, bs: [0.17, 0.2], fs: [0.8, 0.13] }, head: { nx: 0.5, ny: 0.88, h: 50 }, farm: 0.62, shin: 0.89 },
+  frost: { torso: { neck: 0.03, hip: 0.85, nx: 0.62, bs: [0.49, 0.27], fs: [0.76, 0.18] }, head: { nx: 0.48, ny: 0.9, h: 50 }, farm: 0.62, shin: 0.85 },
+  granny: { torso: { neck: 0.03, hip: 0.47, nx: 0.52, bs: [0.36, 0.14], fs: [0.71, 0.12] }, head: { nx: 0.62, ny: 0.86, h: 46 }, farm: 0.62, shin: 0.84 },
+  master: { torso: { neck: 0.03, hip: 0.85, nx: 0.444, bs: [0.26, 0.23], fs: [0.75, 0.18] }, head: { nx: 0.35, ny: 0.91, h: 50 }, farm: 0.72, shin: 0.84 },
+  solder: { torso: { neck: 0.03, hip: 0.65, nx: 0.441, bs: [0.25, 0.25], fs: [0.7, 0.17] }, head: { nx: 0.48, ny: 0.86, h: 50 }, farm: 0.75, shin: 0.84 },
+  librarian: { torso: { neck: 0.03, hip: 0.5, nx: 0.478, bs: [0.34, 0.1], fs: [0.64, 0.09] }, head: { nx: 0.51, ny: 0.87, h: 50 }, farm: 0.72, shin: 0.84 },
+  welder: { torso: { neck: 0.03, hip: 0.85, nx: 0.49, bs: [0.17, 0.22], fs: [0.76, 0.15] }, head: { nx: 0.47, ny: 0.9, h: 50 }, farm: 0.78, shin: 0.84 },
+  sergeant: { torso: { neck: 0.03, hip: 0.85, nx: 0.465, bs: [0.15, 0.24], fs: [0.8, 0.2] }, head: { nx: 0.5, ny: 0.74, h: 47 }, farm: 0.7, shin: 0.84 },
+  sparky: { torso: { neck: 0.03, hip: 0.9, nx: 0.458, bs: [0.14, 0.27], fs: [0.8, 0.22] }, head: { nx: 0.5, ny: 0.92, h: 50 }, farm: 0.66, shin: 0.84 },
+  stacker: { torso: { neck: 0.03, hip: 0.9, nx: 0.5, bs: [0.2, 0.29], fs: [0.76, 0.22] }, head: { nx: 0.45, ny: 0.72, h: 48 }, farm: 0.65, shin: 0.84 },
+  inspector: { torso: { neck: 0.03, hip: 0.55, nx: 0.441, bs: [0.28, 0.2], fs: [0.7, 0.12] }, head: { nx: 0.46, ny: 0.85, h: 50 }, farm: 0.72, shin: 0.88 },
+  cleaner: { torso: { neck: 0.03, hip: 0.46, nx: 0.459, bs: [0.38, 0.15], fs: [0.71, 0.12] }, head: { nx: 0.52, ny: 0.82, h: 50 }, farm: 0.75, shin: 0.88 },
+  drone: { torso: { neck: 0.03, hip: 0.9, nx: 0.475, bs: [0.22, 0.25], fs: [0.66, 0.14] }, head: { nx: 0.52, ny: 0.86, h: 47 }, farm: 0.7, shin: 0.84 },
+  cook: { torso: { neck: 0.03, hip: 0.85, nx: 0.47, bs: [0.17, 0.25], fs: [0.66, 0.14] }, head: { nx: 0.6, ny: 0.89, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
+  guard: { torso: { neck: 0.03, hip: 0.92, nx: 0.435, bs: [0.23, 0.2], fs: [0.7, 0.13] }, head: { nx: 0.51, ny: 0.84, h: 50 }, farm: 0.75, shin: 0.84 },
 };
-const PART_ORDER = ['bthigh', 'bshin', 'buarm', 'bfarm', 'fthigh', 'fshin', 'torso', 'head', 'fuarm', 'ffarm'] as const;
+const PART_ORDER = ['bthigh', 'bshin', 'bfarm', 'buarm', 'fthigh', 'fshin', 'torso', 'head', 'ffarm', 'fuarm'] as const;
 type PartKey = (typeof PART_ORDER)[number];
 
 /** Atlas frames (optional): drop atlas.png/json per ASSETS_GUIDE.md and they replace the procedural body. */
@@ -82,7 +82,7 @@ export class FighterView {
     const key = `cut_${charId}`;
     if (hd && !atlas && scene.textures.exists(key) && CUT_RIGS[charId]) {
       this.rig = CUT_RIGS[charId]!;
-      this.pivots = measurePivots(scene, key, this.rig.shin, this.rig.farm);
+      try { this.pivots = measurePivots(scene, key, this.rig.shin, this.rig.farm); } catch { this.pivots = null; }
       PART_ORDER.forEach((k, i) => {
         const frame = k === 'torso' || k === 'head' ? k : k.slice(1);
         this.parts[k] = scene.add.image(0, 0, key, frame).setDepth(depth + 0.1 + i * 0.01).setVisible(false);
@@ -110,6 +110,8 @@ export class FighterView {
   /** screen offsets applied to [back, front] arm chains in the cut rig (props held in hands follow them) */
   armOff: [V, V] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   private pivots: Record<string, Pivot> | null = null;
+  private headPin: { n: V; c: V } | null = null;
+  private floorY = NaN;
   private modeHit = false;
   /** >0 for one frame when a body slams into the floor (stage spawns dust / shake). */
   bodyImpact = 0;
@@ -308,8 +310,24 @@ export class FighterView {
     const headC = { x: neck.x + Math.sin(hd) * 14, y: neck.y + Math.cos(hd) * 14 };
     {
       const floorY = feet.y + (f.y / FP) * s;
+      this.floorY = floorY;
       let maxY = -Infinity;
-      for (const q of [fla, bla, flk, blk, faw, baw, hip, neck, headC]) maxY = Math.max(maxY, rawPt(q.x, q.y).y + 6 * s);
+      const pts: V[] = [fla, bla, flk, blk, faw, baw, hip, neck, headC];
+      const sp = this.rig ? this.pivots?.shin : undefined;
+      if (sp) {
+        // the painted shoe reaches below/ahead of the ankle joint: clamp its sole and toe too
+        const k = SEG.shin / Math.max(1, Math.hypot(sp.bx - sp.ax, sp.by - sp.ay));
+        for (const [K, A] of [[flk, fla], [blk, bla]] as const) {
+          const ux = (A.x - K.x) / SEG.shin, uy = (A.y - K.y) / SEG.shin; // knee→ankle, local (y up)
+          const nx = -uy, ny = ux; // forward perpendicular
+          const down = (sp.h - sp.by) * k;
+          for (const ix of [sp.w * 0.08, sp.w * 0.95]) {
+            const side = (ix - sp.bx) * k;
+            pts.push({ x: A.x + ux * down + nx * side, y: A.y + uy * down + ny * side });
+          }
+        }
+      }
+      for (const q of pts) maxY = Math.max(maxY, rawPt(q.x, q.y).y + (q === hip || q === neck || q === headC ? 6 : sp ? 1 : 6) * s);
       if (lying || f.y === 0) lift = Math.max(0, maxY - floorY);
     }
 
@@ -545,7 +563,9 @@ export class FighterView {
   }
 
   /** Player's own stylised face replaces the character's head (render only). */
-  private placeFace(H: V, N: V, s: number, dir: number, flashing: boolean, frozen: boolean, char: number): void {
+  private placeFace(H0: V, N0: V, s: number, dir: number, flashing: boolean, frozen: boolean, char: number): void {
+    const pin = this.parts.head && this.rig ? this.headPin : null;
+    const H = pin ? pin.c : H0, N = pin ? pin.n : N0;
     const key = this.faceKey;
     const ready = !!key && this.scene.textures.exists(key);
     if (!ready) { this.face?.setVisible(false); this.parts.head?.setAlpha(1); return; }
@@ -619,6 +639,14 @@ export class FighterView {
     const ox = dir < 0 ? 1 - nx : nx;
     const trot = Math.atan2(tn.y - th.y, tn.x - th.x) + Math.PI / 2;
     tim.setVisible(true).setFlipX(dir < 0).setOrigin(ox, T.hip).setPosition(th.x, th.y).setRotation(trot).setScale(tsc);
+    {
+      const fh = tim.frame.height, floor = this.floorY;
+      const bottom = th.y + (1 - T.hip) * fh * tsc * Math.cos(trot);
+      if (Number.isFinite(floor) && Math.abs(trot) < 0.7 && bottom > floor) {
+        const keep = Math.max(T.hip * fh + 4, fh - (bottom - floor) / Math.max(0.2, Math.cos(trot)) / tsc);
+        tim.setCrop(0, 0, tim.frame.width, keep);
+      } else tim.setCrop();
+    }
     if (flashing) tim.setTintFill(0xffffff); else tim.setTint(tintFor(false));
     const tw = tim.frame.width * tsc, thh = tim.frame.height * tsc, cr = Math.cos(trot), sr = Math.sin(trot);
     const onTorso = (u: number, v: number): V => {
@@ -639,7 +667,10 @@ export class FighterView {
     limb('fshin', j.flk!, j.fla!, 0.07, rig.shin, false);
     {
       const im = this.parts.head!;
-      const n = P(j.neck!), c = P(j.headC!);
+      // the head is pinned inside the painted collar (torso.nk), not on the torso's top edge
+      const n = T.nk !== undefined ? onTorso(nx, T.nk) : P(j.neck!), c0 = P(j.headC!), n0 = P(j.neck!);
+      const c = { x: n.x + (c0.x - n0.x), y: n.y + (c0.y - n0.y) };
+      this.headPin = { n, c };
       const sc = (rig.head.h * s) / im.frame.height;
       im.setVisible(true).setFlipX(dir < 0).setOrigin(dir < 0 ? 1 - rig.head.nx : rig.head.nx, rig.head.ny).setPosition(n.x, n.y)
         .setRotation(Math.atan2(c.y - n.y, c.x - n.x) + Math.PI / 2).setScale(sc);
@@ -649,11 +680,17 @@ export class FighterView {
     limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false, offF);
     this.armOff = [offB, offF];
     if ((globalThis as { __rigDebug?: boolean }).__rigDebug) {
-      const L = (a: V, b: V, c: number) => { const A = P(a), B = P(b); this.fg.lineStyle(2, c, 0.9).lineBetween(A.x, A.y, B.x, B.y); };
+      const fg = this.fg;
+      const L = (a: V, b: V, c: number, off: V = { x: 0, y: 0 }) => { const A = P(a), B = P(b); fg.lineStyle(2, c, 0.95).lineBetween(A.x + off.x, A.y + off.y, B.x + off.x, B.y + off.y); };
+      const dot = (q: V, c: number, r = 3) => fg.fillStyle(0x000000, 1).fillCircle(q.x, q.y, r + 1.2).fillStyle(c, 1).fillCircle(q.x, q.y, r);
       L(j.hip!, j.neck!, 0xffffff); L(j.neck!, j.headC!, 0xffffff);
-      L(j.bhip!, j.blk!, 0x4060ff); L(j.blk!, j.bla!, 0x4060ff); L(j.bsh!, j.bae!, 0x4060ff); L(j.bae!, j.baw!, 0x4060ff);
-      L(j.fhip!, j.flk!, 0xff4040); L(j.flk!, j.fla!, 0xff4040); L(j.fsh!, j.fae!, 0xff4040); L(j.fae!, j.faw!, 0xff4040);
-      for (const q of Object.values(j)) { const Q = P(q); this.fg.fillStyle(0x00ff00, 1).fillCircle(Q.x, Q.y, 2.5); }
+      L(j.bhip!, j.blk!, 0x4060ff); L(j.blk!, j.bla!, 0x4060ff); L(j.fhip!, j.flk!, 0xff4040); L(j.flk!, j.fla!, 0xff4040);
+      L(j.bsh!, j.bae!, 0x40e0ff, offB); L(j.bae!, j.baw!, 0x40e0ff, offB); L(j.fsh!, j.fae!, 0xffe040, offF); L(j.fae!, j.faw!, 0xffe040, offF);
+      // parents: painted neck (magenta), hip (white), shoulder anchors (back cyan / front yellow), head attach (red)
+      dot(onTorso(T.nx ?? 0.5, T.neck), 0xff40ff); dot(th, 0xffffff);
+      if (T.bs) dot(onTorso(T.bs[0], T.bs[1]), 0x40e0ff, 4);
+      if (T.fs) dot(onTorso(T.fs[0], T.fs[1]), 0xffe040, 4);
+      dot(T.nk !== undefined ? onTorso(T.nx ?? 0.5, T.nk) : P(j.neck!), 0xff3030, 2.5);
     }
     if (this.look.style === 'granny') {
       // rolling pin in front of the hand

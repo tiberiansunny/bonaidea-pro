@@ -196,6 +196,7 @@ const ATTRACT_IDLE_MS = 10000;
 
 function armAttract(): void {
   clearTimeout(attractTimer);
+  if (new URLSearchParams(location.search).has('noattract')) return;
   attractTimer = window.setTimeout(() => { if (screenEl.querySelector('#vsai')) startAttract(); }, ATTRACT_IDLE_MS);
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => addEventListener(ev, () => {
