@@ -57,7 +57,9 @@ export const CUT_RIGS: Record<string, CutRig> = {
   cook: { torso: { neck: 0.03, hip: 0.85, nx: 0.47, bs: [0.17, 0.25], fs: [0.66, 0.14] }, head: { nx: 0.6, ny: 0.89, h: 84, fy: 0.3 }, farm: 0.75, shin: 0.84 },
   guard: { torso: { neck: 0.03, hip: 0.92, nx: 0.435, bs: [0.23, 0.2], fs: [0.7, 0.13] }, head: { nx: 0.51, ny: 0.84, h: 50 }, farm: 0.75, shin: 0.84 },
 };
-const PART_ORDER = ['bthigh', 'bshin', 'bfarm', 'buarm', 'fthigh', 'fshin', 'torso', 'head', 'ffarm', 'fuarm'] as const;
+// near arm (rooted on the big painted shoulder cap) is the rear/guard arm and goes over the torso;
+// the lead arm hangs from the far shoulder and goes behind it
+const PART_ORDER = ['bthigh', 'bshin', 'ffarm', 'fuarm', 'fthigh', 'fshin', 'torso', 'bfarm', 'buarm', 'head'] as const;
 type PartKey = (typeof PART_ORDER)[number];
 
 /** Atlas frames (optional): drop atlas.png/json per ASSETS_GUIDE.md and they replace the procedural body. */
@@ -321,10 +323,9 @@ export class FighterView {
           const ux = (A.x - K.x) / SEG.shin, uy = (A.y - K.y) / SEG.shin; // knee→ankle, local (y up)
           const nx = -uy, ny = ux; // forward perpendicular
           const down = (sp.h - sp.by) * k;
-          for (const ix of [sp.w * 0.08, sp.w * 0.95]) {
-            const side = (ix - sp.bx) * k;
-            pts.push({ x: A.x + ux * down + nx * side, y: A.y + uy * down + ny * side });
-          }
+          // sole under the ankle only: the toe rotates with the shin, so clamping it would lift the whole body
+          void nx; void ny;
+          pts.push({ x: A.x + ux * down, y: A.y + uy * down });
         }
       }
       for (const q of pts) maxY = Math.max(maxY, rawPt(q.x, q.y).y + (q === hip || q === neck || q === headC ? 6 : sp ? 1 : 6) * s);
@@ -661,8 +662,8 @@ export class FighterView {
     const offB = shift(j.bsh!, T.bs), offF = shift(j.fsh!, T.fs);
     limb('bthigh', j.bhip!, j.blk!, 0.08, 0.92, true);
     limb('bshin', j.blk!, j.bla!, 0.07, rig.shin, true);
-    limb('buarm', j.bsh!, j.bae!, 0.1, 0.9, true, offB);
-    limb('bfarm', j.bae!, j.baw!, 0.08, rig.farm, true, offB);
+    limb('buarm', j.bsh!, j.bae!, 0.1, 0.9, false, offB);
+    limb('bfarm', j.bae!, j.baw!, 0.08, rig.farm, false, offB);
     limb('fthigh', j.fhip!, j.flk!, 0.08, 0.92, false);
     limb('fshin', j.flk!, j.fla!, 0.07, rig.shin, false);
     {
@@ -676,8 +677,8 @@ export class FighterView {
         .setRotation(Math.atan2(c.y - n.y, c.x - n.x) + Math.PI / 2).setScale(sc);
       if (flashing) im.setTintFill(0xffffff); else im.setTint(tintFor(false));
     }
-    limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, false, offF);
-    limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, false, offF);
+    limb('fuarm', j.fsh!, j.fae!, 0.1, 0.9, true, offF);
+    limb('ffarm', j.fae!, j.faw!, 0.08, rig.farm, true, offF);
     this.armOff = [offB, offF];
     if ((globalThis as { __rigDebug?: boolean }).__rigDebug) {
       const fg = this.fg;
