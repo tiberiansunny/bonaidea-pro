@@ -11,12 +11,14 @@
 <meta property="og:description" content="26 рівнів, 10 смаків зілля, один ревізор. Відкрий сюрприз!">
 <link rel="manifest" href="manifest.json">
 <style>
-html,body{margin:0;height:100%;background:#0b0714;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:Georgia,'DejaVu Serif',serif}
+@font-face{font-family:DMT;src:url(a/CormorantSC-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:DMB;src:url(a/Kurale-Regular.woff2) format('woff2');font-display:swap}
+html,body{margin:0;height:100%;background:#0b0714;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:DMB,Georgia,serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .ui{position:fixed;inset:0;pointer-events:none}
 .pad{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));pointer-events:auto;display:none;gap:14px}
 .pad.l{left:max(18px,env(safe-area-inset-left))}.pad.r{right:max(18px,env(safe-area-inset-right))}
-.b{width:74px;height:74px;border-radius:50%;background:rgba(30,18,46,.55);border:2px solid rgba(255,200,100,.65);color:#ffd38a;font:700 26px Georgia,serif;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.b{width:74px;height:74px;border-radius:50%;background:rgba(30,18,46,.55);border:2px solid rgba(255,200,100,.65);color:#ffd38a;font:700 26px DMT,Georgia,serif;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
 .b.on{background:rgba(255,190,80,.45);color:#fff}
 .b small{font-size:13px;display:block;text-align:center;line-height:1}
 #top{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));pointer-events:auto;display:flex;gap:8px}
@@ -27,11 +29,11 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 @media (orientation:portrait) and (pointer:coarse){#rot{display:flex}}
 #panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(6,3,14,.6);z-index:5;pointer-events:auto;padding:12px}
 #panel .card{background:#1a1026;border:2px solid #ffd38a;border-radius:16px;padding:16px 20px;width:min(560px,100%);max-height:calc(100vh - 24px);overflow:auto;color:#f4e6d0;box-shadow:0 10px 40px #000a}
-#panel h2{margin:4px 0 10px;color:#ffd38a;font-size:20px}
+#panel h2{margin:4px 0 10px;color:#ffd38a;font:700 24px DMT,Georgia,serif}
 #panel label{display:block;font-size:14px;margin:8px 0 4px}
-#panel input,#panel textarea{width:100%;box-sizing:border-box;background:#0e0818;color:#fff;border:1px solid #6a4a8a;border-radius:10px;padding:10px;font:16px Georgia,serif;user-select:text;-webkit-user-select:text}
+#panel input,#panel textarea{width:100%;box-sizing:border-box;background:#0e0818;color:#fff;border:1px solid #6a4a8a;border-radius:10px;padding:10px;font:16px DMB,Georgia,serif;user-select:text;-webkit-user-select:text}
 #panel .row{display:flex;gap:10px;margin-top:12px}
-#panel .btn{flex:1;background:#ffb840;color:#2a1408;border:0;border-radius:22px;padding:11px;font:700 16px Georgia,serif}
+#panel .btn{flex:1;background:#ffb840;color:#2a1408;border:0;border-radius:22px;padding:11px;font:700 17px DMT,Georgia,serif}
 #panel .btn.ghost{background:transparent;color:#ffd38a;border:1px solid #ffd38a}
 #panel .mut{color:#a090b0;font-size:13px}
 #panel table{width:100%;border-collapse:collapse;font-size:14px}

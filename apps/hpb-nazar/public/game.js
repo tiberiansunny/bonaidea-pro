@@ -23,8 +23,9 @@ const BUFFS = [
   { n: 'Перевага', d: 'кидаєш 2d20, береш більше', t: 12 },
 ];
 function load(n, src) { return new Promise(r => { const i = new Image(); i.onload = () => { IMG[n] = i; r(); }; i.onerror = r; i.src = src; }); }
-const loading = Promise.all([['head', 'a/head_t.png'], ['print', 'a/print_t.png'], ['toast', 'a/toast_t.png'], ['mug', 'a/mug.png'],
-  ...Array.from({ length: 10 }, (_, i) => ['can' + i, `a/can${i}.png`])].map(a => load(...a)));
+const fontsReady = Promise.all([['DMT', 'a/CormorantSC-Bold.woff2', '700'], ['DMB', 'a/Kurale-Regular.woff2', '400']].map(([n, u, w]) => { try { const f = new FontFace(n, `url(${u})`, { weight: w }); document.fonts.add(f); return f.load().catch(() => { }); } catch (e) { return null; } }));
+const loading = Promise.all([fontsReady, ...[['head', 'a/head_t.png'], ['print', 'a/print_t.png'], ['toast', 'a/toast_t.png'], ['mug', 'a/mug.png'],
+  ...Array.from({ length: 10 }, (_, i) => ['can' + i, `a/can${i}.png`])].map(a => load(...a))]);
 
 // ---------- audio ----------
 let AC = null, master = null, muted = false;
@@ -90,11 +91,11 @@ const cp = x => ents.checkpoints.push({ x: x * T + T / 2, y: B * T, on: false })
 const sign = (x, y, text) => ents.signs.push({ x: x * T + T / 2, y: y * T, text });
 
 const ZONES = [
-  { x0: 0, style: 'ware', kicker: 'Локація 1 з 6', name: 'СКЛАД №26', sub: '08:00. Залишки знову не сходяться' },
-  { x0: 45, style: 'office', kicker: 'Локація 2 з 6', name: 'БУХГАЛТЕРІЯ', sub: 'Не стань на червоні клітинки. Вони пекуть.' },
-  { x0: 80, style: 'tower', kicker: 'Локація 3 з 6', name: 'ВЕЖА ЗВІТІВ', sub: 'Квартальні, річні і «треба на вчора»' },
-  { x0: 118, style: 'market', kicker: 'Локація 4 з 6', name: 'ВІДДІЛ ЗАКУПІВЕЛЬ', sub: 'Ціни ростуть. Буквально. Знижки зникають.' },
-  { x0: 167, style: 'dungeon', kicker: 'Локація 5 з 6', name: 'ПІДЗЕМЕЛЛЯ DM', sub: 'Тут правила пише Майстер' },
+  { x0: 0, style: 'ware', kicker: 'Локація 1 / 6', name: 'СКЛАД №26', sub: '08:00. Залишки знову не сходяться' },
+  { x0: 45, style: 'office', kicker: 'Локація 2 / 6', name: 'БУХГАЛТЕРІЯ', sub: 'Не стань на червоні клітинки. Вони пекуть.' },
+  { x0: 80, style: 'tower', kicker: 'Локація 3 / 6', name: 'ВЕЖА ЗВІТІВ', sub: 'Квартальні, річні і «треба на вчора»' },
+  { x0: 118, style: 'market', kicker: 'Локація 4 / 6', name: 'ВІДДІЛ ЗАКУПІВЕЛЬ', sub: 'Ціни ростуть. Буквально. Знижки зникають.' },
+  { x0: 167, style: 'dungeon', kicker: 'Локація 5 / 6', name: 'ПІДЗЕМЕЛЛЯ DM', sub: 'Тут правила пише Майстер' },
   { x0: 208, style: 'vault', kicker: 'Фінальна локація', name: 'РЕВІЗІЯ', sub: 'Хтось рахує кожну банку…' },
 ];
 const zoneAt = x => { let z = 0; for (let i = 0; i < ZONES.length; i++) if (x >= ZONES[i].x0 * T) z = i; return z; };
@@ -613,8 +614,8 @@ function drawGateSign() {
   if (gateOpen >= 1 || X < cam.x - 200 || X > cam.x + VW + 200) return;
   ctx.save(); ctx.translate(X, Y - gateOpen * 300);
   ctx.fillStyle = 'rgba(20,10,30,.9)'; ctx.strokeStyle = '#ffd38a'; ctx.lineWidth = 3; rr(-80, -40, 160, 80, 12); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#ffd38a'; ctx.font = '700 30px Georgia,serif'; ctx.textAlign = 'center'; ctx.fillText(lvl + ' / 26', 0, 4);
-  ctx.font = '700 11px Georgia,serif'; ctx.fillText('Вхід лише з балансом 26', 0, 26); ctx.restore();
+  ctx.fillStyle = '#ffd38a'; ctx.font = '700 30px DMT,Georgia,serif'; ctx.textAlign = 'center'; ctx.fillText(lvl + ' / 26', 0, 4);
+  ctx.font = '700 11px DMB,Georgia,serif'; ctx.fillText('Вхід лише з балансом 26', 0, 26); ctx.restore();
 }
 function drawLight(t) {
   const st = ZONES[zoneAt(t.x)].style;
@@ -769,11 +770,12 @@ function drawCage() {
   for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo(x - 36 + i * 14.4, y - 92); ctx.lineTo(x - 36 + i * 14.4, y - 6); ctx.stroke(); }
   ctx.beginPath(); ctx.moveTo(x, y - 100); ctx.lineTo(x, y - 400); ctx.lineWidth = 2; ctx.stroke();
   ctx.restore();
+  if (state === 'end' && endT > 2) return;
   if (!boss || !boss.dead) { if (Math.abs(pl.x - x) < 520) bubble(x - 60, y - 120, 'Рятуй! Мене рахують як залишок!'); }
   else if (CAGE.open >= 1) bubble(x - 50, y - 92, PEDESTAL.taken ? 'З днем народження!' : 'Мій герой! Візьми кухоль!');
 }
 function bubble(x, y, text) {
-  ctx.font = '700 14px Georgia,serif'; const w = ctx.measureText(text).width + 20;
+  ctx.font = '700 14px DMB,Georgia,serif'; const w = ctx.measureText(text).width + 20;
   ctx.fillStyle = 'rgba(255,250,240,.95)'; rr(x - w / 2, y - 26, w, 28, 10); ctx.fill();
   ctx.beginPath(); ctx.moveTo(x - 6, y + 2); ctx.lineTo(x, y + 10); ctx.lineTo(x + 6, y + 2); ctx.fill();
   ctx.fillStyle = '#5a2040'; ctx.textAlign = 'center'; ctx.fillText(text, x, y - 7);
@@ -790,7 +792,7 @@ function drawPedestal() {
   }
   ctx.globalAlpha = 1;
 }
-function signBox(s) { ctx.font = '700 13px Georgia,serif'; const w = Math.max(120, ctx.measureText(s.text).width + 22); return { x: s.x - w / 2, y: s.y - 76, w, h: 76 }; }
+function signBox(s) { ctx.font = '700 13px DMB,Georgia,serif'; const w = Math.max(120, ctx.measureText(s.text).width + 22); return { x: s.x - w / 2, y: s.y - 76, w, h: 76 }; }
 function drawSign(s) {
   const b = signBox(s);
   ctx.fillStyle = '#4a3020'; ctx.fillRect(s.x - 3, s.y - 40, 6, 40);
@@ -865,7 +867,7 @@ function draw() {
   for (const p of parts) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.col; ctx.fillRect(p.x - p.r / 2, p.y - p.r / 2, p.r, p.r); }
   ctx.globalAlpha = 1;
   lights();
-  for (const p of pops) { ctx.globalAlpha = Math.min(1, p.life / p.max * 2); ctx.font = `700 ${p.size}px Georgia,serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a10'; ctx.strokeText(p.text, p.x, p.y); ctx.fillStyle = p.col; ctx.fillText(p.text, p.x, p.y); }
+  for (const p of pops) { ctx.globalAlpha = Math.min(1, p.life / p.max * 2); ctx.font = `700 ${p.size}px DMB,Georgia,serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a10'; ctx.strokeText(p.text, p.x, p.y); ctx.fillStyle = p.col; ctx.fillText(p.text, p.x, p.y); }
   ctx.globalAlpha = 1;
   ctx.restore();
   if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * .6})`; ctx.fillRect(0, 0, VW, VH); }
@@ -892,13 +894,13 @@ function drawCard() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, bar); ctx.fillRect(0, VH - bar, VW, bar);
   const cy = VH * .42, k = 1 + (1 - inA) * .25;
   ctx.save(); ctx.globalAlpha = a;
-  const g = ctx.createLinearGradient(0, cy - 80, 0, cy + 80); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(8,4,18,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  const g = ctx.createLinearGradient(0, cy - 80, 0, cy + 80); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(8,4,18,.9)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, cy - 80, VW, 160);
   ctx.textAlign = 'center';
-  ctx.font = '700 13px Georgia,serif'; ctx.fillStyle = '#c8b8d8'; spaced(c.kicker.toUpperCase(), VW / 2, cy - 42, 4);
+  ctx.font = '700 13px DMT,Georgia,serif'; ctx.fillStyle = '#c8b8d8'; spaced(c.kicker.toUpperCase(), VW / 2, cy - 42, 4);
   ctx.translate(VW / 2, cy + 10); ctx.scale(k, k);
   const fs = Math.min(56, VW * .9 / (c.title.length * .62));
-  ctx.font = `700 ${fs}px Georgia,serif`;
+  ctx.font = `700 ${fs}px DMT,Georgia,serif`;
   const tg = ctx.createLinearGradient(0, -fs * .8, 0, fs * .2); tg.addColorStop(0, '#fff6d8'); tg.addColorStop(.5, c.col); tg.addColorStop(1, '#a86a20');
   ctx.lineWidth = 8; ctx.strokeStyle = '#120818'; ctx.strokeText(c.title, 0, 0);
   ctx.shadowColor = c.col; ctx.shadowBlur = 18; ctx.fillStyle = tg; ctx.fillText(c.title, 0, 0); ctx.shadowBlur = 0;
@@ -906,7 +908,7 @@ function drawCard() {
   ctx.save(); ctx.globalAlpha = a;
   const lw = Math.min(1, t / .8) * 220; ctx.fillStyle = c.col; ctx.fillRect(VW / 2 - lw, cy + 24, lw * 2, 2);
   ctx.globalAlpha = a * Math.min(1, Math.max(0, (t - .4) / .4));
-  ctx.font = 'italic 17px Georgia,serif'; ctx.fillStyle = '#f4e6d0'; ctx.textAlign = 'center'; ctx.fillText(c.sub, VW / 2, cy + 50);
+  ctx.font = 'italic 17px DMB,Georgia,serif'; ctx.fillStyle = '#f4e6d0'; ctx.textAlign = 'center'; ctx.fillText(c.sub, VW / 2, cy + 50);
   ctx.restore();
 }
 function spaced(s, x, y, sp) { const w = ctx.measureText(s).width + sp * (s.length - 1); let cx = x - w / 2; ctx.textAlign = 'left'; for (const ch of s) { ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + sp; } ctx.textAlign = 'center'; }
@@ -914,11 +916,11 @@ function hud() {
   ctx.save();
   ctx.fillStyle = 'rgba(15,8,26,.72)'; rr(10, 10, 300, 62, 14); ctx.fill(); ctx.strokeStyle = 'rgba(255,200,100,.6)'; ctx.lineWidth = 2; ctx.stroke();
   if (IMG.head) { ctx.save(); rr(16, 14, 42, 54, 10); ctx.clip(); ctx.drawImage(IMG.head, 14, 12, 46, 46 * IMG.head.height / IMG.head.width); ctx.restore(); }
-  ctx.fillStyle = '#ffd38a'; ctx.font = '700 15px Georgia,serif'; ctx.textAlign = 'left'; ctx.fillText('НАЗАР · LVL ' + lvl, 66, 30);
-  ctx.fillStyle = '#9aa'; ctx.font = '10px Georgia,serif'; ctx.fillText('ОБЛІК БАНОК', 66, 43);
+  ctx.fillStyle = '#ffd38a'; ctx.font = '700 15px DMT,Georgia,serif'; ctx.textAlign = 'left'; ctx.fillText('НАЗАР · LVL ' + lvl, 66, 30);
+  ctx.fillStyle = '#9aa'; ctx.font = '10px DMB,Georgia,serif'; ctx.fillText('ОБЛІК БАНОК', 66, 43);
   ctx.fillStyle = '#000'; rr(66, 48, 150, 10, 5); ctx.fill();
   const g = ctx.createLinearGradient(66, 0, 216, 0); g.addColorStop(0, '#1d6f42'); g.addColorStop(1, '#8cf04a'); ctx.fillStyle = g; rr(66, 48, Math.max(10, 150 * lvl / 26), 10, 5); ctx.fill();
-  ctx.fillStyle = '#ccb'; ctx.font = '700 11px Georgia,serif'; ctx.fillText(lvl + '/26', 222, 57);
+  ctx.fillStyle = '#ccb'; ctx.font = '700 11px DMB,Georgia,serif'; ctx.fillText(lvl + '/26', 222, 57);
   for (let i = 0; i < 5; i++) { ctx.fillStyle = i < pl.hp ? '#ff4a6a' : '#3a2a3a'; heart(262 + (i % 3) * 15, 28 + (i > 2 ? 20 : 0), 6); }
   if (pl.shield) { ctx.fillStyle = '#8fd0ff'; ctx.beginPath(); ctx.arc(300, 48, 6, 0, 7); ctx.fill(); }
   let bx = 14;
@@ -933,14 +935,14 @@ function hud() {
   if (toasts.length && !cards.length) {
     const t = toasts[0], a = Math.min(1, (t.max - t.life) * 5, t.life * 3);
     ctx.globalAlpha = a; ctx.textAlign = 'center';
-    ctx.font = '700 24px Georgia,serif'; ctx.lineWidth = 6; ctx.strokeStyle = '#120818'; ctx.strokeText(t.text, VW / 2, 104); ctx.fillStyle = t.col; ctx.fillText(t.text, VW / 2, 104);
-    if (t.sub) { ctx.font = '700 15px Georgia,serif'; ctx.lineWidth = 4; ctx.strokeText(t.sub, VW / 2, 128); ctx.fillStyle = '#f4e6d0'; ctx.fillText(t.sub, VW / 2, 128); }
+    ctx.font = '700 24px DMT,Georgia,serif'; ctx.lineWidth = 6; ctx.strokeStyle = '#120818'; ctx.strokeText(t.text, VW / 2, 104); ctx.fillStyle = t.col; ctx.fillText(t.text, VW / 2, 104);
+    if (t.sub) { ctx.font = '700 15px DMB,Georgia,serif'; ctx.lineWidth = 4; ctx.strokeText(t.sub, VW / 2, 128); ctx.fillStyle = '#f4e6d0'; ctx.fillText(t.sub, VW / 2, 128); }
     ctx.globalAlpha = 1;
   }
   if (boss && !boss.dead) {
     ctx.fillStyle = 'rgba(15,8,26,.75)'; rr(VW / 2 - 200, 14, 400, 34, 10); ctx.fill();
     ctx.fillStyle = '#5a1a1a'; ctx.fillRect(VW / 2 - 190, 32, 380, 10); ctx.fillStyle = '#7cff4a'; ctx.fillRect(VW / 2 - 190, 32, 380 * boss.hp / boss.max, 10);
-    ctx.fillStyle = '#ffd38a'; ctx.font = '700 11px Georgia,serif'; ctx.textAlign = 'center'; ctx.fillText('ГОЛЕМ РЕВІЗІЇ', VW / 2, 27);
+    ctx.fillStyle = '#ffd38a'; ctx.font = '700 11px DMB,Georgia,serif'; ctx.textAlign = 'center'; ctx.fillText('ГОЛЕМ РЕВІЗІЇ', VW / 2, 27);
   }
 }
 function heart(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y + s * .9); ctx.bezierCurveTo(x - s * 1.6, y - s * .2, x - s * .6, y - s * 1.3, x, y - s * .3); ctx.bezierCurveTo(x + s * .6, y - s * 1.3, x + s * 1.6, y - s * .2, x, y + s * .9); ctx.fill(); }
@@ -951,9 +953,9 @@ function titleScreen() {
   for (let i = 0; i < 70; i++) { const x = (i * 137.5 + time * 8 * (i % 3 + 1)) % W2, y = (i * 61.3) % 540; ctx.fillStyle = `rgba(255,220,150,${.2 + .3 * Math.sin(time * 2 + i)})`; ctx.fillRect(x, y, 2, 2); }
   const cx = W2 / 2;
   ctx.textAlign = 'center';
-  ctx.font = '700 22px Georgia,serif'; ctx.fillStyle = '#f4e6d0'; spaced('З ДНЕМ НАРОДЖЕННЯ!', cx, 64, 3);
-  ctx.font = 'italic 17px Georgia,serif'; ctx.fillStyle = '#c8b8d8'; ctx.fillText('Сьогодні хтось отримує', cx, 98);
-  ctx.font = '700 72px Georgia,serif'; ctx.lineWidth = 10; ctx.strokeStyle = '#120818'; ctx.strokeText('LEVEL 26', cx, 168);
+  ctx.font = '700 22px DMT,Georgia,serif'; ctx.fillStyle = '#f4e6d0'; spaced('З ДНЕМ НАРОДЖЕННЯ!', cx, 64, 3);
+  ctx.font = 'italic 17px DMB,Georgia,serif'; ctx.fillStyle = '#c8b8d8'; ctx.fillText('Сьогодні хтось отримує', cx, 98);
+  ctx.font = '700 72px DMT,Georgia,serif'; ctx.lineWidth = 10; ctx.strokeStyle = '#120818'; ctx.strokeText('LEVEL 26', cx, 168);
   const tg = ctx.createLinearGradient(0, 110, 0, 170); tg.addColorStop(0, '#fff6d8'); tg.addColorStop(.5, '#ffd38a'); tg.addColorStop(1, '#a86a20'); ctx.fillStyle = tg; ctx.shadowColor = '#ffb040'; ctx.shadowBlur = 24; ctx.fillText('LEVEL 26', cx, 168); ctx.shadowBlur = 0;
   const by = 300 + Math.sin(time * 3) * 6, sh = Math.sin(time * 9) * (Math.sin(time * 1.3) > .7 ? .08 : 0);
   ctx.drawImage(glowSprite('#b060ff'), cx - 130, by - 130, 260, 260);
@@ -963,14 +965,14 @@ function titleScreen() {
   ctx.fillStyle = '#ffd23a'; ctx.fillRect(-9, -54, 18, 100); ctx.beginPath(); ctx.ellipse(-20, -66, 20, 12, -.4, 0, 7); ctx.ellipse(20, -66, 20, 12, .4, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = '700 40px Georgia'; ctx.fillText('?', -32, 24); ctx.fillText('?', 32, 24);
   ctx.restore();
-  ctx.font = '15px Georgia,serif'; ctx.fillStyle = '#e0d0c0';
+  ctx.font = '15px DMB,Georgia,serif'; ctx.fillStyle = '#e0d0c0';
   ctx.fillText('26 рівнів. 10 смаків зілля. 1 ревізор. Один іменинник.', cx, 398);
   for (let i = 0; i < 10; i++) { const img = IMG['can' + i]; if (img) { const s = .3, b = Math.sin(time * 3 + i) * 3; ctx.drawImage(img, cx - 180 + i * 40 - img.width * s / 2, 410 + b, img.width * s, img.height * s); } }
   const pulse = 1 + Math.sin(time * 4) * .04;
   ctx.save(); ctx.translate(cx, 484); ctx.scale(pulse, pulse);
   ctx.fillStyle = OUT; rr(-148, -30, 296, 60, 30); ctx.fill(); ctx.fillStyle = '#ffb840'; rr(-144, -26, 288, 52, 26); ctx.fill();
-  ctx.fillStyle = '#2a1408'; ctx.font = '700 22px Georgia,serif'; ctx.fillText(loaded ? '▶ ВІДКРИТИ СЮРПРИЗ' : 'Завантаження…', 0, 8); ctx.restore();
-  ctx.font = '11px Georgia,serif'; ctx.fillStyle = '#8a7a90'; ctx.fillText(touch ? '◀ ▶ рух · ▲ стрибок · D20 кидок кубика' : '← → рух · Пробіл стрибок · X кидок D20 · M звук', cx, 528);
+  ctx.fillStyle = '#2a1408'; ctx.font = '700 22px DMB,Georgia,serif'; ctx.fillText(loaded ? '▶ ВІДКРИТИ СЮРПРИЗ' : 'Завантаження…', 0, 8); ctx.restore();
+  ctx.font = '11px DMB,Georgia,serif'; ctx.fillStyle = '#8a7a90'; ctx.fillText(touch ? '◀ ▶ рух · ▲ стрибок · D20 кидок кубика' : '← → рух · Пробіл стрибок · X кидок D20 · M звук', cx, 528);
   ctx.restore();
 }
 function endScreen() {
@@ -981,11 +983,11 @@ function endScreen() {
   if (IMG.toast) { const h = 330, w = h * IMG.toast.width / IMG.toast.height; ctx.drawImage(glowSprite('#ffb040'), cx - 440, 60, 400, 400); ctx.drawImage(IMG.toast, cx - 250 - w / 2, 540 - h, w, h); }
   ctx.save(); ctx.translate(cx - 30, 520); ctx.scale(1.5, 1.5); drawPrincess(0, 0, true); ctx.restore();
   ctx.textAlign = 'center'; const tx = cx + 210;
-  ctx.font = '700 54px Georgia,serif'; ctx.lineWidth = 8; ctx.strokeStyle = '#120818'; ctx.strokeText('LVL 26!', tx, 110); ctx.fillStyle = '#ffd38a'; ctx.fillText('LVL 26!', tx, 110);
-  ctx.font = '700 26px Georgia,serif'; ctx.fillStyle = '#ff7ab0'; ctx.fillText('З днем народження, Назаре!', tx, 156);
-  ctx.font = '16px Georgia,serif'; ctx.fillStyle = '#f0e0d0';
+  ctx.font = '700 54px DMT,Georgia,serif'; ctx.lineWidth = 8; ctx.strokeStyle = '#120818'; ctx.strokeText('LVL 26!', tx, 110); ctx.fillStyle = '#ffd38a'; ctx.fillText('LVL 26!', tx, 110);
+  ctx.font = '700 26px DMT,Georgia,serif'; ctx.fillStyle = '#ff7ab0'; ctx.fillText('З днем народження, Назаре!', tx, 156);
+  ctx.font = '16px DMB,Georgia,serif'; ctx.fillStyle = '#f0e0d0';
   ['Річний звіт: 26 банок оприбутковано,', 'недостач 0, ревізію пройдено,', 'принцесу врятовано. Будьмо!'].forEach((l, i) => ctx.fillText(l, tx, 200 + i * 24));
-  ctx.font = '700 15px Georgia,serif'; ctx.fillStyle = '#9fe0ff'; ctx.fillText(`Час ${fmt(endTime - startTime)} · Падінь ${deaths} · Ворогів ${kills}`, tx, 290);
+  ctx.font = '700 15px DMB,Georgia,serif'; ctx.fillStyle = '#9fe0ff'; ctx.fillText(`Час ${fmt(endTime - startTime)} · Падінь ${deaths} · Ворогів ${kills}`, tx, 290);
   ctx.restore();
 }
 const fmt = ms => { const s = ms / 1000 | 0; return `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; };
