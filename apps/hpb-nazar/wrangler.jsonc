@@ -1,0 +1,9 @@
+{
+  "name": "hpb-nazar",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "hpb-nazar.bonaidea.pro", "custom_domain": true }],
+  // Static birthday platformer, no server code. Music: Epidemic Sound (Denys's subscription).
+  "assets": { "directory": "public", "not_found_handling": "single-page-application" }
+}
