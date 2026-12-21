@@ -1,8 +1,9 @@
-# Назар · Level 26
+# LEVEL 26 (surprise birthday game for Nazar)
 
-Birthday platformer for Nazar (26). Plain canvas 2D, landscape, fullscreen on phones.
-Collect 26 Monster cans (= 26 levels), beat the Energy Golem, free the princess, raise the can-holder mug.
+Canvas 2D platformer, landscape, fullscreen on phones. The title screen keeps the surprise (no name, no photo).
+Six locations: warehouse, accounting (red cells), tower of reports, procurement (rising prices, vanishing discounts), DM dungeon, audit arena.
+26 Monster cans = 26 levels; each flavour gives its own boost. Final boss: the Audit Golem. Ending: freed princess, can-holder mug, wishes and leaderboard.
 
-- `public/index.html`, `public/game.js` — the whole game.
-- `public/a/` — head, shirt print, cans and mug cut from the original photos; music from Epidemic Sound.
-- Static Worker `hpb-nazar` on hpb-nazar.bonaidea.pro, deployed by Workers Builds (watch path `apps/hpb-nazar/*`).
+- `public/` — game (`game.js`), toon head/shirt/toast cut from the photos, cans and mug, music from Epidemic Sound.
+- `worker/index.js` — `/api/scores`, `/api/score`, `/api/wishes`, `/api/wish`, `/api/health`; D1 `hpb-nazar`, tables created on first request; 5 writes per IP per 10 min.
+- Worker `hpb-nazar` on hpb-nazar.bonaidea.pro, deployed by Workers Builds (watch path `apps/hpb-nazar/*`).

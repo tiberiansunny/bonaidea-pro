@@ -29,7 +29,7 @@ Every project is a separate Cloudflare Worker on its own subdomain, with its own
 | Pytomi Slova | `apps/pytomi/` | `pytomi-slova` | slova.bonaidea.pro | D1 `pytomi-slova` | `BOT_TOKEN` |
 | Stats (private) | `apps/stats/` | `bona-stats` | stats.bonaidea.pro (Cloudflare Access only) | Analytics SQL: `bona_events` + Web Analytics | `ACCESS_TEAM`, `ACCESS_AUD` vars |
 | Arena Rumble | `apps/fight/` | `bona-fight` | fight.bonaidea.pro | Durable Objects `RoomDO` (rooms, in memory) | `BOT_TOKEN` (@mkfight_bot) |
-| Nazar Level 26 (birthday game) | `apps/hpb-nazar/` | `hpb-nazar` | hpb-nazar.bonaidea.pro | static assets only | — |
+| LEVEL 26 (birthday game) | `apps/hpb-nazar/` | `hpb-nazar` | hpb-nazar.bonaidea.pro | D1 `hpb-nazar` (scores, wishes) | — |
 | Gyro Games | other repo | `gyro-games` | gyro.bonaidea.pro | KV `GYRO_KV` | — |
 
 **Do not delete the `bonaidea-pro` worker** — it serves Maister.
